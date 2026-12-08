@@ -564,9 +564,12 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
             val byWidth = (aspect > box) != cover
             val w = if (byWidth) maxWidth else maxHeight * aspect
             val h = if (byWidth) maxWidth / aspect else maxHeight
+            // 环境光：竖屏剧左右有黑边时，把画面边缘延展到两侧（算法取自果多 TV），垫在视频下面
+            var video by remember { mutableStateOf<TextureView?>(null) }
+            if (holder.firstFrame) AmbientBackdrop(video, letterboxed = w < maxWidth - 8.dp, modifier = Modifier.fillMaxSize())
             AndroidView(
-                factory = { TextureView(it).also { view -> view.keepScreenOn = true; holder.player.setVideoTextureView(view) } },
-                onRelease = { holder.player.clearVideoTextureView(it) },
+                factory = { TextureView(it).also { view -> view.keepScreenOn = true; holder.player.setVideoTextureView(view); video = view } },
+                onRelease = { holder.player.clearVideoTextureView(it); video = null },
                 modifier = Modifier.requiredSize(w, h),
             )
         }

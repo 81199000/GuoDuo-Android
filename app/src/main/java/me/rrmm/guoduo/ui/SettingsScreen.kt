@@ -1,6 +1,7 @@
 package me.rrmm.guoduo.ui
 
 import me.rrmm.guoduo.update.Updater
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Sync
 import android.net.Uri
@@ -130,6 +131,10 @@ fun SettingsScreen() {
                         Divider()
                         SettingRow(Icons.Filled.AspectRatio, GD.settingOrange, "铺满全屏", "竖版剧放大到屏幕宽度，关了是完整画面") {
                             Toggle("铺满全屏", fill) { fill = it; prefs.edit().putBoolean("fill_width", it).apply() }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.AutoAwesome, GD.settingOrange, "环境光", "竖屏剧把画面边缘实时延展到两侧，整屏像一块横屏") {
+                            MenuValue(AmbientPrefs.LABELS, AmbientPrefs.level) { AmbientPrefs.level = it }
                         }
                         Divider()
                         SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
