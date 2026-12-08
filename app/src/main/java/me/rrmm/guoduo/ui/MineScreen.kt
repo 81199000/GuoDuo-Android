@@ -96,7 +96,7 @@ fun MineScreen() {
     val likedSeries = likes.groupBy { it.seriesId.substringBefore('#') }
     val cells: List<Cell> = when (shelf) {
         Shelf.History -> history.filter { filter == HistoryFilter.All || it.lastEpisode >= 10 }.map {
-            Cell(it.ref(), "${it.lastEpisode.coerceAtLeast(1)}集/${if (it.episodeCount > 0) it.episodeCount.toString() else "?"}集", it, listOf(it.seriesId))
+            Cell(it.ref(), if (it.episodeCount > 0) "${it.lastEpisode.coerceAtLeast(1)}集/${it.episodeCount}集" else "看到第 ${it.lastEpisode.coerceAtLeast(1)} 集", it, listOf(it.seriesId))
         }
         Shelf.Favorites -> favorites.map { Cell(it.ref(), if (it.episodeCount > 0) "全${it.episodeCount}集" else "", null, listOf(it.seriesId)) }
         Shelf.Likes -> likedSeries.map { (id, rows) -> Cell(SeriesRef(id, rows.first().title ?: "", rows.first().cover ?: ""), "赞了 ${rows.size} 集", null, rows.map { it.seriesId }) }
