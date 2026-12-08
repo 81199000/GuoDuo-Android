@@ -201,7 +201,7 @@ object GestureHint {
     var consoleShown = false
 }
 
-enum class MoreSub { Quality, Rate }
+enum class MoreSub { Quality, Rate, Danmaku }
 
 class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 沉浸式藏菜单中 */
@@ -525,6 +525,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
         }
         // 首帧出来之前垫封面，不闪黑
         if (!isCurrent || !holder.firstFrame) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
+        if (isCurrent && DanmakuPrefs.on) DanmakuLayer(holder, item, fullPane = console)
         if (isCurrent) {
             val error = holder.error
             when {

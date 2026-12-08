@@ -129,6 +129,19 @@ object Api {
     suspend fun favorites(): List<Store.Item> = io { Store.favorites() }
     suspend fun watched(id: String): Store.Item? = io { Store.watched(id) }
     suspend fun likes(): List<Store.Item> = io { Store.likes() }
+
+    /** 这一集的弹幕，按出场时间排好。西饭 / 河马没有弹幕 */
+    suspend fun danmaku(seriesId: String, vid: String?, durationSec: Int): List<Bullet> = io {
+        if (vid.isNullOrEmpty() || OtherSources.`is`(seriesId)) return@io emptyList()
+        val arr = Browse.danmaku(seriesId, vid, durationSec).optJSONArray("items") ?: return@io emptyList()
+        val out = (0 until arr.length()).mapNotNull { i ->
+            val o = arr.optJSONObject(i) ?: return@mapNotNull null
+            val text = o.optString("text").replace(Regex("[\\r\\n]+"), " ").trim()
+            if (text.isEmpty()) null else Bullet(text, o.optLong("offsetMs", 0L).coerceAtLeast(0L))
+        }.sortedBy { it.offsetMs }
+        android.util.Log.i("GuoDuo", "弹幕 ${out.size} 条 vid=$vid")
+        out
+    }
     /** 从书架里删一条：key = history / fav / like */
     suspend fun remove(key: String, id: String) = io { Store.remove(key, id) }
 
@@ -165,3 +178,6 @@ object Api {
         Store.progress(item.seriesId, item.index, positionMs.toInt(), durationMs.toInt())
     }
 }
+
+/** 一条弹幕：内容 + 在这一集的第几毫秒出场 */
+class Bullet(val text: String, val offsetMs: Long)

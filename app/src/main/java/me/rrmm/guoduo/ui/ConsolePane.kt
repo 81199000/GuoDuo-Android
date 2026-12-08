@@ -1,5 +1,7 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SubtitlesOff
 import android.app.Activity
 import android.content.Context
 import android.media.AudioManager
@@ -164,11 +166,11 @@ fun ConsolePane(
                 AnimatedVisibility(showButtons, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val sub = ui.sub
-                        if (sub != null) SubPanel(ui, sub)
+                        if (sub != null) SubPanel(ui, sub, maxHeight = 176.dp)
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val fits = maxWidth >= 68.dp * 7 + 8.dp * 6
+                            val fits = maxWidth >= 68.dp * 8 + 8.dp * 7
                             Row(
                                 if (fits) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -177,6 +179,7 @@ fun ConsolePane(
                                 Tile(Icons.Filled.FormatListNumbered, "选集", cell, onClick = onEpisodes)
                                 Tile(Icons.Filled.Hd, qualityLabel(ui), cell, on = sub == MoreSub.Quality) { ui.sub = if (sub == MoreSub.Quality) null else MoreSub.Quality }
                                 Tile(Icons.Filled.Speed, rateLabel(ui), cell, on = sub == MoreSub.Rate) { ui.sub = if (sub == MoreSub.Rate) null else MoreSub.Rate }
+                                Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
                                 Tile(Icons.Filled.LockOpen, "锁定", cell) { locked = true; ui.sub = null; ui.flash("触控板已锁定") }

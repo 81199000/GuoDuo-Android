@@ -1,5 +1,14 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SubtitlesOff
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.unit.Dp
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -123,7 +132,8 @@ private fun Option(text: String, on: Boolean, onClick: () -> Unit) {
 
 /** 清晰度 / 倍速点开后展开的选项块 */
 @Composable
-fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier) {
+fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified) {
+    if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -134,7 +144,47 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier) {
                     ui.holder.definitions.forEach { d -> Option(d.uppercase(), ui.quality == d || (ui.quality != "auto" && ui.quality !in ui.holder.definitions && ui.holder.definition == d)) { ui.pickQuality(d) } }
                 }
                 MoreSub.Rate -> RATES.forEach { r -> Option(rateText(r), ui.holder.rate == r) { ui.pickRate(r) } }
+                MoreSub.Danmaku -> Unit
             }
+        }
+    }
+}
+
+/** 弹幕选项：开关 + 密度 / 透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右；放不下就滚动 */
+@Composable
+private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp) {
+    val on = DanmakuPrefs.on
+    Column(
+        modifier.fillMaxWidth().tile(false).heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("弹幕", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Switch(
+                checked = on, onCheckedChange = { DanmakuPrefs.on = it },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = GD.onMedia, checkedTrackColor = GD.toggleOn, checkedBorderColor = Color.Transparent,
+                    uncheckedThumbColor = GD.onMedia, uncheckedTrackColor = GD.surfaceHigh, uncheckedBorderColor = Color.Transparent,
+                ),
+                modifier = Modifier.semantics { contentDescription = if (on) "弹幕开关 开" else "弹幕开关 关" },
+            )
+        }
+        Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on) { DanmakuPrefs.density = it }
+            OptionRow("透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
+            OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on) { DanmakuPrefs.font = it }
+            OptionRow("显示行数", DanmakuPrefs.LINES, DanmakuPrefs.lines, on) { DanmakuPrefs.lines = it }
+            OptionRow("显示位置", DanmakuPrefs.PLACES, DanmakuPrefs.place, on) { DanmakuPrefs.place = it }
+        }
+    }
+}
+
+@Composable
+private fun OptionRow(label: String, options: List<String>, selected: Int, enabled: Boolean, onPick: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, color = GD.text2, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(54.dp))
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEachIndexed { i, name -> Option(name, i == selected) { if (enabled) onPick(i) } }
         }
     }
 }
@@ -175,6 +225,7 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
                 MoreItem(Icons.Filled.FormatListNumbered, "看全集", modifier = cell, onClick = onDetail)
                 MoreItem(Icons.Filled.Hd, qualityLabel(ui), on = ui.sub == MoreSub.Quality, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Quality) null else MoreSub.Quality }
                 MoreItem(Icons.Filled.Speed, rateLabel(ui), on = ui.sub == MoreSub.Rate, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Rate) null else MoreSub.Rate }
+                MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
                 MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = cell) { ui.fill(!ui.fill) }
                 MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = cell) { ui.sub = null; ui.toggleImmersive() }
             }

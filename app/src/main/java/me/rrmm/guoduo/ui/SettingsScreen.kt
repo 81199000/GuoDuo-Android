@@ -1,5 +1,8 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,7 +71,7 @@ private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to
 
 /**
  * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
- * 只放安卓版真有的功能；外观、弹幕、听书、连电视、反馈这几组等对应功能做了再加。
+ * 只放安卓版真有的功能；外观、听书、连电视、反馈这几组等对应功能做了再加。
  */
 @Composable
 fun SettingsScreen() {
@@ -125,6 +128,19 @@ fun SettingsScreen() {
                             Toggle("自动沉浸式", autoImmersive) {
                                 autoImmersive = it; prefs.edit().putBoolean("immersive_auto", it).apply(); Immersive.override = null
                             }
+                        }
+                    }
+                    Group("弹幕", footer = "密度、透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
+                        SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕") {
+                            Toggle("弹幕", DanmakuPrefs.on) { DanmakuPrefs.on = it }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.FormatListNumbered, GD.settingOrange, "弹幕显示行数") {
+                            MenuValue(DanmakuPrefs.LINES, DanmakuPrefs.lines) { DanmakuPrefs.lines = it }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
+                            MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
                         }
                     }
                     Group("存储") {
@@ -196,6 +212,23 @@ private fun SettingRow(
             if (subtitle != null) Text(subtitle, color = GD.text2, fontSize = 12.sp, lineHeight = 16.sp)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { trailing() }
+    }
+}
+
+/** 右边的「当前值 ↕」，点了弹菜单选 */
+@Composable
+private fun MenuValue(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(options.getOrElse(selected) { "" }, color = GD.text2, fontSize = 15.sp)
+            Icon(Icons.Filled.UnfoldMore, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = GD.surfaceHigh) {
+            options.forEachIndexed { i, name ->
+                DropdownMenuItem(text = { Text(name, color = if (i == selected) GD.accent else GD.text) }, onClick = { onPick(i); open = false })
+            }
+        }
     }
 }
 
