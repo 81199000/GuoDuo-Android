@@ -297,6 +297,7 @@ fun HomeScreen() {
 
     BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg)) {
         val w = maxWidth
+        val screenH = maxHeight
         val wide = w >= 600.dp
         val posterW = if (wide) 132.dp else 110.dp
         val heroW = if (wide) w - 32.dp else (w - 32.dp).coerceAtMost(520.dp)
@@ -341,10 +342,10 @@ fun HomeScreen() {
                             }
                         }
                         when {
-                            hero != null && wide -> WideHeroCard(hero, heroW, { play(hero) }) { nav.open(hero.ref()) }
+                            hero != null && wide -> WideHeroCard(hero, heroW, screenH, { play(hero) }) { nav.open(hero.ref()) }
                             hero != null -> HeroCard(hero, heroW, { play(hero) }) { nav.open(hero.ref()) }
                             else -> Box(
-                                Modifier.width(heroW).height(if (wide) wideHeroHeight(heroW) else heroW / 0.82f)
+                                Modifier.width(heroW).height(if (wide) wideHeroHeight(heroW, screenH) else heroW / 0.82f)
                                     .clip(RoundedCornerShape(14.dp)).background(GD.text.copy(alpha = 0.06f)),
                                 contentAlignment = Alignment.Center,
                             ) {
@@ -647,25 +648,27 @@ private fun HeroCard(series: Series, width: Dp, onPlay: () -> Unit, onOpen: () -
     }
 }
 
-private fun wideHeroHeight(width: Dp): Dp = (width / 2.1f).coerceIn(300.dp, 460.dp)
+/** 宽屏大海报的高度。直板机横过来屏很矮：不超过屏高的六成，不然一张卡就把整屏占了 */
+private fun wideHeroHeight(width: Dp, screen: Dp): Dp = (width / 2.1f).coerceIn(300.dp, 460.dp).coerceAtMost((screen * 0.6f).coerceAtLeast(220.dp))
 
 /**
  * 宽屏大海报：短剧只有竖海报 → 同一张海报放大模糊铺底 + 左侧压暗放剧名简介和按钮 + 右侧清晰竖海报完整不裁
  */
 @Composable
-private fun WideHeroCard(series: Series, width: Dp, onPlay: () -> Unit, onOpen: () -> Unit) {
-    val h = wideHeroHeight(width)
+private fun WideHeroCard(series: Series, width: Dp, screen: Dp, onPlay: () -> Unit, onOpen: () -> Unit) {
+    val h = wideHeroHeight(width, screen)
+    val short = h < 300.dp
     val posterH = h - 40.dp
     Box(Modifier.size(width, h).clip(heroShape).border(1.dp, Color.White.copy(alpha = 0.18f), heroShape).clickable(onClick = onOpen)) {
         Cover(series.cover, Modifier.fillMaxSize().scale(1.15f).blur(28.dp), requestWidthPx = 240)
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(0f to Color.Black.copy(alpha = 0.78f), 0.45f to Color.Black.copy(alpha = 0.55f), 1f to Color.Black.copy(alpha = 0.15f))))
         Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(series.title ?: "", color = Color.White, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.Black, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(series.title ?: "", color = Color.White, fontSize = if (short) 26.sp else 34.sp, lineHeight = if (short) 32.sp else 40.sp, fontWeight = FontWeight.Black, maxLines = if (short) 1 else 2, overflow = TextOverflow.Ellipsis)
                 val meta = series.meta(withCount = true)
                 if (meta.isNotEmpty()) Text(meta, color = Color.White.copy(alpha = 0.85f), fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val intro = series.intro ?: ""
-                if (intro.isNotBlank()) Text(intro, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 21.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 460.dp))
+                if (intro.isNotBlank()) Text(intro, color = Color.White.copy(alpha = 0.8f), fontSize = 15.sp, lineHeight = 21.sp, maxLines = if (short) 1 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 460.dp))
                 HeroButtons(series, Modifier.padding(top = 6.dp), Modifier.width(180.dp), 46.dp, onPlay)
             }
             Poster(series.cover, series.title ?: "", posterH * 3 / 4, Modifier.clip(RoundedCornerShape(8.dp)))

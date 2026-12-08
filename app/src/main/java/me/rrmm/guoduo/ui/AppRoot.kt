@@ -85,15 +85,17 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("Nav 未提供") }
 fun AppRoot(activity: Activity) {
     val info = rememberLayoutInfo(activity)
     val density = LocalDensity.current
+    val stack = remember { mutableStateListOf<Route>() }
+    val nav = remember { Nav(stack) }
+    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
+    val onMedia = stack.lastOrNull() is Route.Player || (stack.isEmpty() && tab == Tab.Feed)
     // 横屏时让开侧面的挖孔和三键导航；竖屏这两项都是 0
     BoxWithConstraints(
-        Modifier.fillMaxSize().background(GD.bg)
+        Modifier.fillMaxSize().background(if (onMedia) Color.Black else GD.bg)
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
     ) {
         val posture = computePosture(maxWidth, maxHeight, info, density)
-        val stack = remember { mutableStateListOf<Route>() }
-        val nav = remember { Nav(stack) }
-        var tab by rememberSaveable { mutableStateOf(Tab.Home) }
         val holder = rememberSaveableStateHolder()
 
         BackHandler(stack.isNotEmpty()) { nav.back() }
