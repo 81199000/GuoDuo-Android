@@ -64,5 +64,6 @@ dependencies {
     implementation("androidx.window:window:1.3.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-session:1.5.1")   // 听书：锁屏 / 通知栏的播放控制 + 后台保活
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

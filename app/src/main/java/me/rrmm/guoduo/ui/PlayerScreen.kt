@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.data.RemoteTv
 import me.rrmm.guoduo.data.TvLink
 import me.rrmm.guoduo.data.TvStore
@@ -361,6 +362,7 @@ fun PlayerPager(
     val leave by rememberUpdatedState(onLeave)
     val nearEnd by rememberUpdatedState(onNearEnd)
     val count by rememberUpdatedState(items.size)
+    val itemsLatest by rememberUpdatedState(items)
 
     val split = posture.split?.takeIf { it.separating }
     val tabletop = split != null && !split.vertical
@@ -368,8 +370,19 @@ fun PlayerPager(
     val sidePane = split == null && posture.width >= 700.dp
 
     DisposableEffect(Unit) {
-        holder.onEnded = { scope.launch { if (pager.currentPage + 1 < count) pager.animateScrollToPage(pager.currentPage + 1) } }
-        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); holder.release() }
+        holder.onEnded = {
+            scope.launch {
+                val next = pager.currentPage + 1
+                if (next >= count) return@launch
+                // 退到后台（听书）时 Compose 不出帧，翻页动画会一直挂着：直接给播放器换下一集，回前台再让页码追上来
+                if (Listen.active) {
+                    val target = itemsLatest.getOrNull(next) ?: return@launch
+                    Listen.autoAdvanced = true
+                    holder.play(target)
+                } else pager.animateScrollToPage(next)
+            }
+        }
+        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release() }
     }
     // 画中画：小窗只算「暂停」不算「停止」，画面接着播；把小窗关掉才会走到下面的 ON_STOP 停下
     val activity = remember(context) { context.findActivity() }
@@ -384,12 +397,40 @@ fun PlayerPager(
         onDispose { ui.enterPip = {}; try { context.applicationContext.unregisterReceiver(receiver) } catch (_: Throwable) { } }
     }
     LaunchedEffect(pip, holder.playing, holder.aspect) { if (pip && activity != null) Pip.update(activity, holder.aspect, holder.playing) }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { holder.background(true) }
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { holder.background(false) }
+    // 听书模式：退到后台前把播放器交给媒体会话服务（锁屏 / 通知栏的控制 + 前台服务保活）
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        if (Listen.on && !Pip.active) Listen.attach(context.applicationContext, holder.player)
+        holder.background(true)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) {
+        val wasListening = Listen.active
+        holder.background(false)
+        Listen.detach()
+        // 服务撤掉时媒体会话会把播放器的视频面清掉：回前台要把画面重新接上
+        if (wasListening) holder.reattachVideo()
+    }
+    // 听书时后台自己换了集（播放器已在放下一集，页码还停在上一集）：回前台把页码追上去。
+    // 只认 Listen.autoAdvanced：它由"后台自动换集"置位，追完页清掉，普通翻页不会碰它
+    val resumed = remember { mutableStateOf(0) }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { resumed.value++ }
+    LaunchedEffect(resumed.value, holder.current?.key) {
+        if (!Listen.autoAdvanced) return@LaunchedEffect
+        val key = holder.current?.key ?: return@LaunchedEffect
+        val idx = items.indexOfFirst { it.key == key }
+        if (idx >= 0 && idx != pager.currentPage) pager.scrollToPage(idx)
+        if (idx >= 0) {
+            Listen.autoAdvanced = false
+            // 新页的画布是在后台建的，回前台才布局完：等一下再把播放器的画面重新挂上去
+            delay(250)
+            holder.reattachVideo()
+        }
+    }
+
 
     // 翻到哪一屏就播哪一屏
     LaunchedEffect(pager.settledPage, items.size) {
         val item = items.getOrNull(pager.settledPage) ?: return@LaunchedEffect
+        if (Listen.autoAdvanced) return@LaunchedEffect
         if (holder.current?.key != item.key) {
             holder.play(item, if (started) 0L else startMs)
             started = true
@@ -568,8 +609,8 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
             var video by remember { mutableStateOf<TextureView?>(null) }
             if (holder.firstFrame) AmbientBackdrop(video, letterboxed = w < maxWidth - 8.dp, modifier = Modifier.fillMaxSize())
             AndroidView(
-                factory = { TextureView(it).also { view -> view.keepScreenOn = true; holder.player.setVideoTextureView(view); video = view } },
-                onRelease = { holder.player.clearVideoTextureView(it); video = null },
+                factory = { TextureView(it).also { view -> view.keepScreenOn = true; holder.attachVideo(view); video = view } },
+                onRelease = { holder.detachVideo(it); video = null },
                 modifier = Modifier.requiredSize(w, h),
             )
         }

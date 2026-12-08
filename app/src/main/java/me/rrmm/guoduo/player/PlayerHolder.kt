@@ -82,6 +82,9 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(DefaultDataSource.Factory(context, http)))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5000, 20000, 500, 1000).build())
+            // 听书模式要的：别的 App 出声时让位、拔耳机 / 断蓝牙就暂停
+            .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
+            .setHandleAudioBecomingNoisy(true)
             .build()
     }
 
@@ -92,8 +95,9 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
                 if (state == Player.STATE_READY) durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
                 if (state == Player.STATE_ENDED) { saveProgress(); onEnded?.invoke() }
             }
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
             override fun onRenderedFirstFrame() { firstFrame = true }
+            // 听书时在后台换集：没有画布，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台画布一挂上画面就是活的
+            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) firstFrame = true }
             override fun onVideoSizeChanged(size: VideoSize) {
                 if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
             }
@@ -114,6 +118,12 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         }
     }
 
+    private var videoView: android.view.TextureView? = null
+    fun attachVideo(v: android.view.TextureView) { videoView = v; player.setVideoTextureView(v) }
+    fun detachVideo(v: android.view.TextureView) { if (videoView !== v) return; videoView = null; player.clearVideoTextureView(v) }
+    /** 听书的媒体会话撤掉后视频面会被清掉，重新挂回当前这块画布 */
+    fun reattachVideo() { videoView?.let { player.clearVideoTextureView(it); player.setVideoTextureView(it) } }
+
     fun play(item: PlayItem, startMs: Long = 0L) {
         if (released) return
         saveProgress()
@@ -129,7 +139,13 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
             try {
                 val source = Api.source(item)
                 vid = source.vid; definition = source.definition; definitions = source.available
-                player.setMediaItem(MediaItem.fromUri(source.url))
+                player.setMediaItem(
+                    MediaItem.Builder().setUri(source.url).setMediaMetadata(
+                        androidx.media3.common.MediaMetadata.Builder()
+                            .setTitle(item.title).setArtist("第 ${item.number} 集")
+                            .setArtworkUri(item.cover.takeIf { it.startsWith("http") }?.let(android.net.Uri::parse)).build(),
+                    ).build(),
+                )
                 player.prepare()
                 if (startMs > 0) player.seekTo(startMs)
                 player.playWhenReady = wantPlay
@@ -182,7 +198,15 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     /** 切到后台：停；回来：接着之前的状态 */
     fun background(hidden: Boolean) {
         if (released) return
-        if (hidden) { saveProgress(); player.playWhenReady = false } else player.playWhenReady = wantPlay
+        if (hidden) {
+            saveProgress()
+            // 听书模式开着、而且本来在放：声音接着放；否则照旧停
+            if (!(Listen.on && wantPlay)) player.playWhenReady = false
+        } else {
+            // 回前台：后台时在通知栏点过暂停 / 播放的话，以通知栏的结果为准
+            wantPlay = if (Listen.on) player.playWhenReady else wantPlay
+            player.playWhenReady = wantPlay
+        }
     }
 
     private fun saveProgress() {

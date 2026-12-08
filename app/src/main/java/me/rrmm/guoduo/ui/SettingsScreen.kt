@@ -1,5 +1,7 @@
 package me.rrmm.guoduo.ui
 
+import me.rrmm.guoduo.player.Listen
+import androidx.compose.material.icons.filled.Headphones
 import me.rrmm.guoduo.update.Updater
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
@@ -95,6 +97,8 @@ fun SettingsScreen() {
     var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
     var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
+    var listen by remember { mutableStateOf(Listen.on) }
+    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var cache by remember { mutableStateOf<Long?>(null) }
     var cacheVersion by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
@@ -146,6 +150,14 @@ fun SettingsScreen() {
                         Divider()
                         SettingRow(Icons.Filled.AutoAwesome, GD.settingOrange, "环境光", "竖屏剧把画面边缘实时延展到两侧，整屏像一块横屏") {
                             MenuValue(AmbientPrefs.LABELS, AmbientPrefs.level) { AmbientPrefs.level = it }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Headphones, GD.settingOrange, "听书模式", "退出 App 后继续播放声音") {
+                            Toggle("听书模式", listen) {
+                                listen = it; prefs.edit().putBoolean(Listen.KEY, it).apply()
+                                // 第一次打开时要通知权限，通知栏才有播放控制（Android 13+）
+                                if (it && android.os.Build.VERSION.SDK_INT >= 33) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                            }
                         }
                         Divider()
                         SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
