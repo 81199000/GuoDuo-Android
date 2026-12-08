@@ -25,4 +25,4 @@ git archive --format=tar.gz --prefix="guoduo-android-$SHA/" -o "$OUT/src.tar.gz"
 python3 "${ONEDUO_RELEASE_DIR:-$HOME/Projects/oneduo-release}/privacy_check.py" --repo "$ROOT" --package "$APK" || { echo "❌ 隐私检查没过，没发版"; exit 1; }
 python3 "$ROOT/scripts/sync_android_r2.py" "$APK" --source "$OUT/src.tar.gz" --notes "$NOTES"
 mkdir -p "$ROOT/out" && cp "$APK" "$ROOT/out/guoduo-android-$SHA.apk"
-echo "本机留档 out/guoduo-android-$SHA.apk（提交 $SHA）"
+echo "本机留档 out/guoduo-android-$SHA.apk（提交 ${SHA}）"
