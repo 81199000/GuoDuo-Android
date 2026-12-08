@@ -5,6 +5,7 @@ import ink.pengfei.lvguo.media.PlaybackCompatibility
 import ink.pengfei.lvguo.media.VideoDecoderSupport
 import ink.pengfei.lvguo.model.Series
 import ink.pengfei.lvguo.net.Browse
+import ink.pengfei.lvguo.net.OtherSources
 import ink.pengfei.lvguo.net.OnlineSearch
 import ink.pengfei.lvguo.net.Repo
 import ink.pengfei.lvguo.store.Store
@@ -51,6 +52,38 @@ object Api {
     }
 
     suspend fun rank(board: String): List<Series> = io { Repo.rank(board, Repo.DEFAULT_CELL, 30) }
+
+    /** 首页：某个分区（all / human / comic_series_rank / ai_playlet / series_album）里的某个榜 */
+    suspend fun rankIn(zone: String, board: String, offset: Int = 0, session: String = ""): Browse.Result =
+        io { Browse.rankIn(zone, board, offset, session) }
+
+    /** 某个分区下服务端给的榜单（id 到 名称） */
+    suspend fun zoneBoards(zone: String): List<Pair<String, String>> = io { Browse.zoneBoards(zone).map { it[0] to it[1] } }
+
+    /** 西饭 / 河马的一页剧（genre 为空 = 默认题材），顺带带回题材列表。这两个片源不走取源核心 */
+    suspend fun sourceBrowse(source: String, genre: String, page: Int = 1): OtherSources.Page =
+        withContext(Dispatchers.IO) { OtherSources.browse(source, genre, page) }
+
+    /** 一个题材：选它 = 在 board 这个榜里按 {group: id} 筛 */
+    data class Theme(val name: String, val id: String, val board: String, val group: String)
+
+    /** 某个分区能选的题材（首页「类别」菜单用） */
+    suspend fun themes(type: String): List<Theme> = io {
+        val boards = Browse.categoryOptions(type).optJSONArray("boards")
+        val board = boards?.optJSONObject(0) ?: return@io emptyList()
+        val groups = board.optJSONArray("groups")
+        val all = (0 until (groups?.length() ?: 0)).mapNotNull { groups?.optJSONObject(it) }
+        android.util.Log.i("GuoDuo", "分区 $type 的筛选组=${all.map { it.optString("name") }}")
+        val group = all.firstOrNull { it.optString("name").contains("题材") } ?: all.firstOrNull { it.optString("name").contains("主题") } ?: return@io emptyList()
+        val items = group.optJSONArray("items")
+        (0 until (items?.length() ?: 0)).mapNotNull { items?.optJSONObject(it) }
+            .filter { it.optString("id").isNotEmpty() && it.optString("label") != "全部" }
+            .map { Theme(it.optString("label"), it.optString("id"), board.optString("id"), group.optString("name")) }
+    }
+
+    /** 按题材筛出来的一页 */
+    suspend fun themePage(type: String, board: String, group: String, id: String, offset: Int, session: String): Browse.Result =
+        io { Browse.categoryPage(type, board, org.json.JSONObject().put(group, id), offset, session) }
 
     suspend fun feed(offset: Int, first: Boolean): Browse.Result =
         io { Browse.forYou(Browse.CH_RECOMMEND, offset, first) }

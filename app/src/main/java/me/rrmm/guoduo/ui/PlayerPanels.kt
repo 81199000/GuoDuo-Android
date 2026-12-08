@@ -241,7 +241,7 @@ fun Modifier.twoFingerSwipeClose(onClose: () -> Unit): Modifier = pointerInput(U
 }
 
 @Composable
-fun CommentPanel(item: PlayItem, vid: String?, fillsPane: Boolean, onClose: () -> Unit) {
+fun CommentPanel(item: PlayItem, vid: String?, fillsPane: Boolean, atTop: Boolean = true, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     val rows = remember(item.key) { mutableStateListOf<Comment>() }
     var total by remember(item.key) { mutableStateOf<Long?>(null) }
@@ -274,7 +274,9 @@ fun CommentPanel(item: PlayItem, vid: String?, fillsPane: Boolean, onClose: () -
     LaunchedEffect(item.key, vid) { if (!loaded) load() }
 
     Column(
-        Modifier.fillMaxSize().then(if (fillsPane) Modifier.background(GD.surface).statusBarsPadding() else Modifier)
+        Modifier.fillMaxSize().then(if (fillsPane) Modifier.background(GD.surface) else Modifier)
+            // 下半屏（桌面姿态）不挨着状态栏，不用再让一截
+            .then(if (fillsPane && atTop) Modifier.statusBarsPadding() else Modifier)
             .twoFingerSwipeClose { close() },
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {

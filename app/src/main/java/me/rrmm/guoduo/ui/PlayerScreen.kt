@@ -402,7 +402,7 @@ fun PlayerPager(
         VideoArea(items, pager, ui, series, console, onBack, detail)
     }
     val commentsPane: @Composable () -> Unit = {
-        if (item != null) CommentPanel(item, holder.vid, fillsPane = true) { ui.comments = false }
+        if (item != null) CommentPanel(item, holder.vid, fillsPane = true, atTop = !tabletop) { ui.comments = false }
     }
 
     when {
