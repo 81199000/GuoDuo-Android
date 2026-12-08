@@ -102,12 +102,12 @@ fun MineScreen() {
         Shelf.Likes -> likedSeries.map { (id, rows) -> Cell(SeriesRef(id, rows.first().title ?: "", rows.first().cover ?: ""), "赞了 ${rows.size} 集", null, rows.map { it.seriesId }) }
     }
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding()) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().padding(end = LocalTabInsets.current.end)) {
         // 封面宽约 110（外屏一排 3 个），列数按宽度自适应
         val columns = (((maxWidth - 32.dp + 10.dp) / 120.dp).toInt()).coerceAtLeast(3)
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + LocalTabInsets.current.bottom),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
             modifier = Modifier.fillMaxSize(),

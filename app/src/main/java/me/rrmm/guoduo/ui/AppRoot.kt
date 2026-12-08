@@ -1,18 +1,31 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
@@ -21,13 +34,6 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.NavigationRail
-import androidx.compose.material3.NavigationRailItem
-import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -130,49 +136,47 @@ fun AppRoot(activity: Activity) {
     }
 }
 
-/** 窄屏（直板机 / 折叠屏外屏）底部标签栏；宽屏（折叠屏展开 / 平板）左侧竖栏。 */
+/** 主菜单胶囊的尺寸：跟播放页右侧栏同宽、同样离右边，进出推荐页时两根栏在同一条竖线上。 */
+object TabRail {
+    val width = Rail.width
+    val side = Rail.side
+    /** 胶囊底到屏幕下沿（系统导航条之上） */
+    val bottom = 24.dp
+    val item = 52.dp
+    /** 各页右边要让出的宽度：离边 + 栏宽 + 8 的间隙 */
+    val reserve = side + width + 8.dp
+}
+
+/** 标签页要让开的地方：右边是主菜单胶囊，下边是系统导航条。不在标签页里（详情 / 设置…）时都是 0。 */
+data class TabInsets(val end: Dp = 0.dp, val bottom: Dp = 0.dp)
+
+val LocalTabInsets = compositionLocalOf { TabInsets() }
+
+/**
+ * 主菜单同 iOS 在 Duo 上的系统标签栏：右下角一根竖着的玻璃胶囊，只有图标、不带文字，选中的那格垫一块深色。
+ * 直板机、折叠屏各姿态都是这一种；内容给它让出右边一条，横滑的海报照样从它底下穿过去。
+ */
 @Composable
 private fun Tabs(tab: Tab, onTab: (Tab) -> Unit, content: @Composable (Tab) -> Unit) {
-    val posture = LocalPosture.current
-    // 推荐页同 iOS：整屏画面，不留标签栏，右侧栏上的返回键回首页
+    // 推荐页同 iOS：整屏画面，不留主菜单，右侧栏上的返回键回首页
     if (tab == Tab.Feed) { Box(Modifier.fillMaxSize()) { content(tab) }; return }
-    if (posture.wide) {
-        Row(Modifier.fillMaxSize()) {
-            NavigationRail(containerColor = GD.bg) {
-                Tab.entries.forEach { t ->
-                    NavigationRailItem(
-                        selected = t == tab,
-                        onClick = { onTab(t) },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label) },
-                        colors = NavigationRailItemDefaults.colors(
-                            selectedIconColor = GD.text, selectedTextColor = GD.text,
-                            unselectedIconColor = GD.text3, unselectedTextColor = GD.text3,
-                            indicatorColor = GD.surfaceHigh,
-                        ),
-                    )
-                }
-            }
-            Box(Modifier.weight(1f)) { content(tab) }
-        }
-    } else {
-        Column(Modifier.fillMaxSize()) {
-            // 底部安全区由标签栏占了，内容里不用再让
-            Box(Modifier.weight(1f).consumeWindowInsets(WindowInsets.navigationBars)) { content(tab) }
-            NavigationBar(containerColor = GD.bg, tonalElevation = androidx.compose.ui.unit.Dp.Hairline) {
-                Tab.entries.forEach { t ->
-                    NavigationBarItem(
-                        selected = t == tab,
-                        onClick = { onTab(t) },
-                        icon = { Icon(t.icon, contentDescription = t.label) },
-                        label = { Text(t.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = GD.text, selectedTextColor = GD.text,
-                            unselectedIconColor = GD.text3, unselectedTextColor = GD.text3,
-                            indicatorColor = Color.Transparent,
-                        ),
-                    )
-                }
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    Box(Modifier.fillMaxSize()) {
+        CompositionLocalProvider(LocalTabInsets provides TabInsets(end = TabRail.reserve, bottom = navBottom)) { content(tab) }
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(end = TabRail.side, bottom = TabRail.bottom + navBottom)
+                .width(TabRail.width).clip(CircleShape).background(GD.tabGlass).border(0.5.dp, GD.glassStroke, CircleShape)
+                .padding(vertical = 4.dp).selectableGroup(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Tab.entries.forEach { t ->
+                val on = t == tab
+                Box(
+                    Modifier.size(TabRail.width, TabRail.item).padding(horizontal = 4.dp).clip(RoundedCornerShape(21.dp))
+                        .background(if (on) GD.tabSelected else Color.Transparent)
+                        .selectable(selected = on, role = Role.Tab, onClick = { onTab(t) }),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(t.icon, contentDescription = t.label, tint = if (on) GD.text else GD.text.copy(alpha = 0.8f), modifier = Modifier.size(25.dp)) }
             }
         }
     }

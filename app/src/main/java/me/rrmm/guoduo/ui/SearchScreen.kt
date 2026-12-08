@@ -144,7 +144,7 @@ fun SearchScreen() {
     }
     LaunchedEffect(Unit) { home.load("all", "ranklist_hot_search_sc"); home.load("all", "ranklist_hot_sc") }
 
-    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().imePadding().padding(end = LocalTabInsets.current.end), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(
             Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().height(42.dp).background(GD.surface, CircleShape).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -188,7 +188,7 @@ fun SearchScreen() {
             model.query.isEmpty() && model.source.isEmpty() -> Idle(submit)
             model.results.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(if (posture.roomy) 132.dp else 104.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + LocalTabInsets.current.bottom),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -217,7 +217,7 @@ private fun Idle(submit: (String) -> Unit) {
     val scope = rememberCoroutineScope()
     val hot = (HomeModel.rows["all|ranklist_hot_search_sc"] ?: emptyList()).take(10)
     val rec = HomeModel.rows["all|ranklist_hot_sc"]
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalTabInsets.current.bottom), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (hot.isNotEmpty()) {
             item { Text("热门搜索", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 6.dp)) }
             // 一行横滑：不占竖向空间，「为你推荐」留在首屏

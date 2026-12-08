@@ -19,6 +19,9 @@ object GD {
     /** 画面上的玻璃按钮（右侧栏、返回键） */
     val glass = Color(0x70202024)
     val glassStroke = Color(0x24FFFFFF)
+    /** 主菜单胶囊：垫在页面内容上（不是视频上），比 glass 实一些，海报从底下过时图标还看得清 */
+    val tabGlass = Color(0xD12E2E33)
+    val tabSelected = Color(0x8C000000)
     /** 面板里的方块按钮：没选中 / 选中（同 iOS tileOff / tileOn 夜晚值） */
     val tileOff = Color(0x1AFFFFFF)
     val tileOffStroke = Color(0x14FFFFFF)

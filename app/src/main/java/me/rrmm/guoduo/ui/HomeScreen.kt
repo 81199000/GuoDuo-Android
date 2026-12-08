@@ -296,7 +296,9 @@ fun HomeScreen() {
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg)) {
-        val w = maxWidth
+        val insets = LocalTabInsets.current
+        // 右边让给主菜单胶囊：大海报、药丸、标题都按剩下的宽度排
+        val w = maxWidth - insets.end
         val screenH = maxHeight
         val wide = w >= 600.dp
         val posterW = if (wide) 132.dp else 110.dp
@@ -330,11 +332,11 @@ fun HomeScreen() {
             LazyColumn(
                 Modifier.fillMaxSize(), state = list,
                 // 内容从顶栏（展开态）下面开始；顶栏收起时内容不跟着跳
-                contentPadding = PaddingValues(top = headerH + 4.dp, bottom = 32.dp),
+                contentPadding = PaddingValues(top = headerH + 4.dp, bottom = 32.dp + insets.bottom),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
             ) {
                 item(key = "hero") {
-                    Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Box(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp + insets.end)) {
                         val play: (Series) -> Unit = { s ->
                             scope.launch {
                                 val seen = try { Api.watched(s.seriesId ?: "") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -384,6 +386,7 @@ fun HomeScreen() {
 @Composable
 private fun Header(width: Dp, zone: String, scrolled: Boolean, chipsHidden: Boolean, onHeight: (Dp) -> Unit) {
     val model = HomeModel
+    val rail = LocalTabInsets.current.end
     val density = LocalDensity.current
     val measurer = rememberTextMeasurer()
     val barAlpha by animateFloatAsState(if (scrolled) 0.97f else 0f, tween(200), label = "bar")
@@ -405,7 +408,7 @@ private fun Header(width: Dp, zone: String, scrolled: Boolean, chipsHidden: Bool
             // 整条顶栏的高度（含状态栏那截）。只记药丸完全展开时的：内容顶边按它留，收起时内容不跳
             .onSizeChanged { if (!chipsHidden && chipH == 36.dp) onHeight(with(density) { it.height.toDp() }) }
             .background(headerBar.copy(alpha = barAlpha)).statusBarsPadding()
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 10.dp),
+            .padding(start = 16.dp, end = 16.dp + rail, top = 6.dp, bottom = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // 图标素材四周留了一圈空（自适应图标前景），放大 1.5 倍裁掉
@@ -496,15 +499,17 @@ private fun CategoryMenu(zone: String, hidden: List<HomeModel.Zone>) {
 /** 一行：标题 + 查看全部 + 横滑 */
 @Composable
 private fun Shelf(title: String, onAll: (() -> Unit)? = null, content: LazyListScope.() -> Unit) {
+    val rail = LocalTabInsets.current.end
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp + rail), verticalAlignment = Alignment.CenterVertically) {
             Text(title, color = GD.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (onAll != null) Row(Modifier.clip(RoundedCornerShape(GD.radiusSmall)).clickable(onClick = onAll).padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("查看全部", color = GD.text2, fontSize = 15.sp)
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text2, modifier = Modifier.size(18.dp))
             }
         }
-        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, content = content)
+        // 海报横滑不裁：从主菜单胶囊底下穿过去，滑到头时最后一张停在胶囊左边
+        LazyRow(contentPadding = PaddingValues(start = 16.dp, end = 16.dp + rail), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top, content = content)
     }
 }
 
