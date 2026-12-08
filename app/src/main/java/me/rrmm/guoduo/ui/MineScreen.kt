@@ -32,6 +32,12 @@ import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import ink.pengfei.lvguo.net.Session
+import ink.pengfei.lvguo.net.Account
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -86,6 +92,17 @@ fun MineScreen() {
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.All) }
     var managing by remember { mutableStateOf(false) }
     var version by remember { mutableIntStateOf(0) }
+    var loggedIn by remember { mutableStateOf(Session.loggedIn()) }
+    var profile by remember { mutableStateOf(Session.profile()) }
+    DisposableEffect(Unit) {
+        val watcher = Runnable { loggedIn = Session.loggedIn(); profile = Session.profile(); version++ }
+        Session.listen(watcher)
+        onDispose { Session.unlisten(watcher) }
+    }
+    // 登录着就去拉一次资料（头像、昵称），失败不打扰
+    LaunchedEffect(loggedIn) {
+        if (loggedIn) try { profile = withContext(Dispatchers.IO) { Account.profile() } } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+    }
 
     LaunchedEffect(version) {
         try { favorites = Api.favorites(); history = Api.history(); likes = Api.likes(); cache = Api.cacheBytes(context) }
@@ -114,14 +131,23 @@ fun MineScreen() {
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(60.dp).clip(RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
-                            Image(painterResource(R.drawable.launcher_mark_source), contentDescription = null, modifier = Modifier.requiredSize(90.dp))
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).then(if (loggedIn) Modifier else Modifier.clickable { nav.login() }),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(Modifier.size(60.dp).clip(if (loggedIn && profile.avatar.isNotEmpty()) CircleShape else RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) {
+                            if (loggedIn && profile.avatar.isNotEmpty()) Cover(profile.avatar, Modifier.fillMaxSize())
+                            else Image(painterResource(R.drawable.launcher_mark_source), contentDescription = null, modifier = Modifier.requiredSize(90.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Text("果多", color = GD.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                            Text("未登录 · 记录只存在这台设备", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(if (loggedIn) profile.name.ifEmpty { "红果用户" } else "登录红果账号", color = GD.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (loggedIn) (if (profile.signature.isNotEmpty()) profile.signature else "已登录 · 记录同步到红果账号")
+                                else if (Session.wasExpired()) "登录已过期，点这里重新登录" else "登录后同步观看记录和收藏",
+                                color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        if (!loggedIn) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(22.dp))
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Stat(history.size, "历史"); Stat(favorites.size, "追剧"); Stat(likedSeries.size, "点赞")

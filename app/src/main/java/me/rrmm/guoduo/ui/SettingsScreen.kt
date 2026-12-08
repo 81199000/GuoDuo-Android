@@ -51,6 +51,10 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.material.icons.automirrored.filled.Logout
+import ink.pengfei.lvguo.net.Session
+import ink.pengfei.lvguo.net.Account
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -94,6 +98,13 @@ fun SettingsScreen() {
     var cache by remember { mutableStateOf<Long?>(null) }
     var cacheVersion by remember { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
+    var confirmLogout by remember { mutableStateOf(false) }
+    var loggedIn by remember { mutableStateOf(Session.loggedIn()) }
+    DisposableEffect(Unit) {
+        val watcher = Runnable { loggedIn = Session.loggedIn() }
+        Session.listen(watcher)
+        onDispose { Session.unlisten(watcher) }
+    }
     var qualityMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(cacheVersion) {
@@ -166,6 +177,9 @@ fun SettingsScreen() {
                             }
                         }
                     }
+                    if (loggedIn) Group("账号", footer = "退出后观看记录和收藏仍保留在这台设备，云端的不受影响。") {
+                        SettingRow(Icons.AutoMirrored.Filled.Logout, GD.settingRed, "退出登录", Session.profile().name.ifEmpty { null }, onClick = { confirmLogout = true }) { Chevron() }
+                    }
                     Group("存储") {
                         SettingRow(Icons.Filled.Storage, GD.settingGreen, "清理缓存", "封面缓存，清了不影响观看记录", onClick = { confirmClear = true }) {
                             Text(cache?.let { bytesText(it) } ?: "…", color = GD.text2, fontSize = 15.sp)
@@ -199,6 +213,20 @@ fun SettingsScreen() {
             }
         }
     }
+
+    if (confirmLogout) AlertDialog(
+        onDismissRequest = { confirmLogout = false },
+        containerColor = GD.surfaceHigh,
+        title = { Text("退出登录？", color = GD.text) },
+        text = { Text("退出后需重新登录才能同步观看记录和收藏。", color = GD.text2) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmLogout = false
+                scope.launch(kotlinx.coroutines.Dispatchers.IO) { try { Account.logoutRemote(""); Session.logout() } catch (e: CancellationException) { throw e } catch (_: Throwable) { } }
+            }) { Text("退出登录", color = GD.accent) }
+        },
+        dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消", color = GD.text2) } },
+    )
 
     if (confirmClear) AlertDialog(
         onDismissRequest = { confirmClear = false },

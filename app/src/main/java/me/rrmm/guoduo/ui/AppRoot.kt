@@ -56,6 +56,7 @@ sealed interface Route {
     data class Detail(val ref: SeriesRef) : Route
     data class Player(val ref: SeriesRef, val index: Int, val positionMs: Long) : Route
     data object Settings : Route
+    data object Login : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -80,6 +81,7 @@ class Nav(private val stack: SnapshotStateList<Route>) {
     }
     fun board(route: Route.Board) { stack.add(route) }
     fun settings() { if (stack.lastOrNull() != Route.Settings) stack.add(Route.Settings) }
+    fun login() { if (stack.lastOrNull() != Route.Login) stack.add(Route.Login) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -130,6 +132,7 @@ fun AppRoot(activity: Activity) {
                         is Route.Player -> SeriesPlayerScreen(top)
                         is Route.Board -> BoardScreen(top)
                         Route.Settings -> SettingsScreen()
+                        Route.Login -> LoginScreen()
                     }
                 }
             }
