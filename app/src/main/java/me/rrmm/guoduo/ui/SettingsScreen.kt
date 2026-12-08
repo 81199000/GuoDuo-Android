@@ -1,0 +1,217 @@
+package me.rrmm.guoduo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.CloseFullscreen
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.filled.UnfoldMore
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import ink.pengfei.lvguo.App
+import ink.pengfei.lvguo.core.CoreBridge
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import me.rrmm.guoduo.BuildConfig
+import me.rrmm.guoduo.data.Api
+
+private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to "720P", "480p" to "480P", "360p" to "360P")
+
+/**
+ * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
+ * 只放安卓版真有的功能；外观、弹幕、听书、连电视、反馈这几组等对应功能做了再加。
+ */
+@Composable
+fun SettingsScreen() {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { App.prefs() }
+    var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
+    var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
+    var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
+    var cache by remember { mutableStateOf<Long?>(null) }
+    var cacheVersion by remember { mutableIntStateOf(0) }
+    var confirmClear by remember { mutableStateOf(false) }
+    var qualityMenu by remember { mutableStateOf(false) }
+
+    LaunchedEffect(cacheVersion) {
+        cache = try { Api.cacheBytes(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+    }
+
+    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        ) {
+            item {
+                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+                    Text("设置", color = GD.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。") {
+                        SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
+                            Box {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(qualities.firstOrNull { it.first == quality }?.second ?: quality.uppercase(), color = GD.text2, fontSize = 15.sp)
+                                    Icon(Icons.Filled.UnfoldMore, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
+                                }
+                                DropdownMenu(expanded = qualityMenu, onDismissRequest = { qualityMenu = false }, containerColor = GD.surfaceHigh) {
+                                    qualities.forEach { (id, name) ->
+                                        DropdownMenuItem(
+                                            text = { Text(name, color = if (id == quality) GD.accent else GD.text) },
+                                            onClick = { quality = id; prefs.edit().putString("quality", id).apply(); qualityMenu = false },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.AspectRatio, GD.settingOrange, "铺满全屏", "竖版剧放大到屏幕宽度，关了是完整画面") {
+                            Toggle("铺满全屏", fill) { fill = it; prefs.edit().putBoolean("fill_width", it).apply() }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
+                            Toggle("自动沉浸式", autoImmersive) {
+                                autoImmersive = it; prefs.edit().putBoolean("immersive_auto", it).apply(); Immersive.override = null
+                            }
+                        }
+                    }
+                    Group("存储") {
+                        SettingRow(Icons.Filled.Storage, GD.settingGreen, "清理缓存", "封面缓存，清了不影响观看记录", onClick = { confirmClear = true }) {
+                            Text(cache?.let { bytesText(it) } ?: "…", color = GD.text2, fontSize = 15.sp)
+                            Chevron()
+                        }
+                    }
+                    Group("关于", footer = "果多是自由软件，按 GPL-3.0 协议发布：拿到安装包的人有权拿到对应源码。源码和第三方声明随安装包一起提供。") {
+                        SettingRow(Icons.Filled.Info, GD.settingGray, "果多") {
+                            Text("v${BuildConfig.VERSION_NAME}", color = GD.text2, fontSize = 15.sp)
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Memory, GD.settingGray, "取源核心", "hongguo-drama · GPL-3.0") {
+                            Text(CoreBridge.version().ifEmpty { "未启动" }, color = GD.text2, fontSize = 15.sp)
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Code, GD.settingGray, "开源致谢", "绿果TV（取源、播放、存储）· Media3 · Coil · Jetpack Compose") { }
+                    }
+                    BrandFooter(Modifier.padding(top = 28.dp))
+                }
+            }
+        }
+    }
+
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        containerColor = GD.surfaceHigh,
+        title = { Text("清理缓存", color = GD.text) },
+        text = { Text("清掉封面缓存${cache?.let { "（${bytesText(it)}）" } ?: ""}。观看记录、收藏、点赞不受影响。", color = GD.text2) },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClear = false
+                scope.launch { try { Api.clearCache(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }; cacheVersion++ }
+            }) { Text("清理", color = GD.accent) }
+        },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消", color = GD.text2) } },
+    )
+}
+
+/** 一组：灰色小标题 + 圆角卡片 + 灰色说明 */
+@Composable
+private fun Group(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    Text(title, color = GD.text2, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 7.dp))
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GD.surface), content = content)
+    if (footer != null) Text(footer, color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
+}
+
+@Composable
+private fun Divider() {
+    // 分隔线从标题那一列开始，不顶到图标下面（同苹果设置）
+    Box(Modifier.padding(start = 59.dp).fillMaxWidth().height(0.5.dp).background(GD.surfaceHigh))
+}
+
+@Composable
+private fun SettingRow(
+    icon: ImageVector, tint: Color, title: String, subtitle: String? = null,
+    onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth().then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Box(Modifier.size(29.dp).background(tint, RoundedCornerShape(7.dp)), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = GD.onMedia, modifier = Modifier.size(18.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, color = GD.text, fontSize = 16.sp)
+            if (subtitle != null) Text(subtitle, color = GD.text2, fontSize = 12.sp, lineHeight = 16.sp)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) { trailing() }
+    }
+}
+
+@Composable
+private fun Chevron() {
+    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(20.dp))
+}
+
+@Composable
+private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Switch(
+        checked = checked, onCheckedChange = onChange,
+        colors = SwitchDefaults.colors(
+            checkedThumbColor = GD.onMedia, checkedTrackColor = GD.toggleOn, checkedBorderColor = Color.Transparent,
+            uncheckedThumbColor = GD.onMedia, uncheckedTrackColor = GD.surfaceHigh, uncheckedBorderColor = Color.Transparent,
+        ),
+        modifier = Modifier.semantics { contentDescription = label + if (checked) " 开" else " 关" },
+    )
+}

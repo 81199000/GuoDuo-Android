@@ -30,6 +30,12 @@ object GD {
     /** 半折叠下半屏（触控板）的底 */
     val console = Color(0xFF09090B)
     val panel = Color(0xFF1C1C1F)
+    /** 设置页每行左边的小方块图标底色、开关的绿（同 iOS 系统色的夜晚值） */
+    val settingGray = Color(0xFF8E8E93)
+    val settingOrange = Color(0xFFFF9F0A)
+    val settingGreen = Color(0xFF30D158)
+    val settingBlue = Color(0xFF0A84FF)
+    val toggleOn = Color(0xFF30D158)
     val radius = 10.dp
     val radiusSmall = 6.dp
 }

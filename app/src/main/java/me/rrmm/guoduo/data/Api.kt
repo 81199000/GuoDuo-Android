@@ -128,6 +128,21 @@ object Api {
     suspend fun history(): List<Store.Item> = io { Store.history() }
     suspend fun favorites(): List<Store.Item> = io { Store.favorites() }
     suspend fun watched(id: String): Store.Item? = io { Store.watched(id) }
+    suspend fun likes(): List<Store.Item> = io { Store.likes() }
+    /** 从书架里删一条：key = history / fav / like */
+    suspend fun remove(key: String, id: String) = io { Store.remove(key, id) }
+
+    /** 缓存占了多少（封面缓存 + 缓存目录里的其他东西），不含 App 本体和观看记录 */
+    suspend fun cacheBytes(context: android.content.Context): Long = withContext(Dispatchers.IO) {
+        (context.cacheDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() })
+    }
+    @OptIn(coil.annotation.ExperimentalCoilApi::class)
+    suspend fun clearCache(context: android.content.Context) = withContext(Dispatchers.IO) {
+        val loader = coil.Coil.imageLoader(context)
+        loader.memoryCache?.clear()
+        loader.diskCache?.clear()
+        context.cacheDir.listFiles()?.forEach { if (it.name != "image_cache") it.deleteRecursively() }
+    }
     suspend fun isFavorite(id: String): Boolean = io { Store.isFavorite(id) }
     suspend fun toggleFavorite(ref: SeriesRef, vid: String?): Boolean = io {
         Store.toggleFavorite(ref.id, ref.title, ref.cover, vid)
