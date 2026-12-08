@@ -1,0 +1,183 @@
+package me.rrmm.guoduo.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import me.rrmm.guoduo.data.RemoteTv
+import me.rrmm.guoduo.data.TvBrowser
+import me.rrmm.guoduo.data.TvError
+import me.rrmm.guoduo.data.TvLink
+import me.rrmm.guoduo.data.TvStore
+
+/** 窄屏：从底下弹出来 */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CastSheet(ui: PlayerUi) {
+    ModalBottomSheet(
+        onDismissRequest = { ui.cast = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = GD.panel, scrimColor = Color.Transparent,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) { CastPanel(ui, Modifier.imePadding(), showClose = false) { ui.cast = false } }
+}
+
+/**
+ * 投到电视：选一台果多 TV，电视自己开播同一集并接上手机的进度（同 iOS 的「投到电视」）。
+ * 绑过的直接点；没绑过的从「附近」里点，或者手输电视上显示的地址。
+ */
+@Composable
+fun CastPanel(ui: PlayerUi, modifier: Modifier = Modifier, showClose: Boolean = true, onClose: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val browser = remember { TvBrowser(context.applicationContext) }
+    DisposableEffect(Unit) { browser.start(); onDispose { browser.stop() } }
+
+    var address by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    /** 等着输密码的那台 */
+    var pending by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    fun connect(host: String, port: Int) {
+        if (busy) return
+        busy = true; note = null
+        scope.launch {
+            try {
+                val tv = TvLink.connect(host, port, password.takeIf { it.isNotEmpty() })
+                pending = null; password = ""
+                onClose(); ui.castTo(tv)
+            } catch (e: CancellationException) { throw e }
+            catch (e: TvError) { if (e.needPassword) pending = host to port; note = e.message }
+            catch (e: Throwable) { note = e.message ?: "连接失败" }
+            finally { busy = false }
+        }
+    }
+
+    Column(
+        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("投到电视", color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            if (busy) CircularProgressIndicator(color = GD.text2, strokeWidth = 2.dp, modifier = Modifier.size(18.dp))
+            if (showClose) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "关闭投屏", tint = GD.text2) }
+        }
+        val bound = TvStore.devices
+        if (bound.isNotEmpty()) {
+            Label("绑过的电视")
+            bound.forEach { tv -> TvRow(tv, "投到这台") { onClose(); ui.castTo(tv) } }
+        }
+        val nearby = browser.found.filter { f -> bound.none { it.id == f.id } }
+        if (nearby.isNotEmpty()) {
+            Label("附近的果多 TV")
+            nearby.forEach { tv -> TvRow(tv, "连接") { connect(tv.host, tv.port) } }
+        }
+        Label("手动连接")
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(address, { address = it }, "电视上显示的地址，如 192.168.1.20:8765", KeyboardType.Uri, false, Modifier.weight(1f).semantics { contentDescription = "电视地址" })
+            Action("连接") {
+                val parsed = TvLink.parseAddress(address)
+                if (parsed == null) note = "地址不对：照电视上显示的填，比如 192.168.1.20:8765" else connect(parsed.first, parsed.second)
+            }
+        }
+        val waiting = pending
+        if (waiting != null) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Field(password, { password = it }, "电视上设置的遥控密码", KeyboardType.Password, true, Modifier.weight(1f).semantics { contentDescription = "遥控密码" })
+                Action("确定") { connect(waiting.first, waiting.second) }
+            }
+        }
+        val message = note
+        if (message != null) Text(message, color = GD.accent, fontSize = 13.sp)
+        Text("只能投到装了果多 TV 的电视，手机和电视要在同一个 Wi-Fi。电视自己取片源来放，手机可以接着看别的。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp)
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, color = GD.text2, fontSize = 12.sp)
+
+@Composable
+private fun TvRow(tv: RemoteTv, action: String, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GD.surfaceHigh).clickable(onClick = onClick).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Tv, contentDescription = null, tint = GD.text, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(tv.name, color = GD.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("${tv.host}:${tv.port}", color = GD.text3, fontSize = 12.sp, maxLines = 1)
+        }
+        Text(action, color = GD.text2, fontSize = 13.sp)
+    }
+}
+
+@Composable
+private fun Action(title: String, onClick: () -> Unit) {
+    Text(
+        title, color = GD.tileOnText, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(GD.text).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 12.dp),
+    )
+}
+
+@Composable
+private fun Field(value: String, onChange: (String) -> Unit, hint: String, type: KeyboardType, secret: Boolean, modifier: Modifier) {
+    OutlinedTextField(
+        value = value, onValueChange = onChange, singleLine = true, modifier = modifier,
+        placeholder = { Text(hint, color = GD.text3, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        keyboardOptions = KeyboardOptions(keyboardType = type),
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedTextColor = GD.text, unfocusedTextColor = GD.text, cursorColor = GD.accent,
+            focusedBorderColor = GD.text3, unfocusedBorderColor = GD.surfaceHigh,
+        ),
+    )
+}

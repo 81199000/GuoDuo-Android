@@ -1,5 +1,7 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.Tv
+import me.rrmm.guoduo.data.TvStore
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.SwapVert
@@ -71,7 +73,7 @@ private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to
 
 /**
  * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
- * 只放安卓版真有的功能；外观、听书、连电视、反馈这几组等对应功能做了再加。
+ * 只放安卓版真有的功能；外观、听书、反馈这几组等对应功能做了再加。
  */
 @Composable
 fun SettingsScreen() {
@@ -141,6 +143,16 @@ fun SettingsScreen() {
                         Divider()
                         SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
                             MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
+                        }
+                    }
+                    Group("连电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
+                        val tvs = TvStore.devices
+                        if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
+                        tvs.forEachIndexed { i, tv ->
+                            if (i > 0) Divider()
+                            SettingRow(Icons.Filled.Tv, GD.settingBlue, tv.name) {
+                                Text("移除", color = GD.accent, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { TvStore.forget(tv) }.padding(vertical = 4.dp, horizontal = 4.dp))
+                            }
                         }
                     }
                     Group("存储") {

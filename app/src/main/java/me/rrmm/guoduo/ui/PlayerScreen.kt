@@ -1,5 +1,8 @@
 package me.rrmm.guoduo.ui
 
+import me.rrmm.guoduo.data.RemoteTv
+import me.rrmm.guoduo.data.TvLink
+import me.rrmm.guoduo.data.TvStore
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
@@ -222,6 +225,29 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 这台机器能不能画中画；进小窗的动作由播放页接上（要拿 Activity） */
     var pipSupported by mutableStateOf(false)
     var enterPip: () -> Unit = {}
+    /** 「投到电视」面板开着 */
+    var cast by mutableStateOf(false)
+
+    /** 只绑过一台就直接投；没绑过或者不止一台，打开面板选 */
+    fun openCast() {
+        more = false; sub = null; comments = false; episodes = false
+        val tvs = TvStore.devices
+        if (tvs.size == 1) castTo(tvs[0]) else cast = true
+    }
+
+    /** 投出去的这集手机先停（不跟电视双声道），电视开播同一集并接上进度 */
+    fun castTo(tv: RemoteTv) {
+        val item = holder.current ?: return
+        val position = holder.player.currentPosition
+        if (!holder.userPaused) holder.toggle()
+        flash("正在投到 ${tv.name}…")
+        scope.launch {
+            val text = try { TvLink.handoff(tv, item.seriesId, item.index, item.cover ?: "", position); "${tv.name} 在放了" }
+            catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { "投屏失败：${e.message ?: "电视没有回应"}" }
+            flash(text)
+        }
+    }
     private var anchor = 0L
 
     fun flash(text: String) {
@@ -392,8 +418,9 @@ fun PlayerPager(
     // 收提示单独计时：切集、换姿态打断上面那个也照样会收
     LaunchedEffect(ui.hint) { if (ui.hint) { delay(if (tabletop) 6000 else 4000); ui.hint = false } }
 
-    BackHandler(ui.comments || ui.episodes || ui.sub != null) {
+    BackHandler(ui.comments || ui.episodes || ui.sub != null || ui.cast) {
         when {
+            ui.cast -> ui.cast = false
             ui.sub != null -> ui.sub = null
             ui.comments -> ui.comments = false
             else -> ui.episodes = false
@@ -428,6 +455,7 @@ fun PlayerPager(
             first = { video(true) },
             second = {
                 when {
+                    ui.cast -> CastPanel(ui, Modifier.fillMaxSize().background(GD.bg).padding(top = 12.dp)) { ui.cast = false }
                     ui.comments -> commentsPane()
                     ui.episodes && item != null -> EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) })
                     else -> ConsolePane(
@@ -458,6 +486,7 @@ fun PlayerPager(
         }
     }
     if (ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.more = false; detail() })
+    if (ui.cast && !tabletop && !pip) CastSheet(ui)
 }
 
 /** 画面这一块：翻页的视频 + 叠在上面的菜单。console = 桌面姿态的上半屏，菜单都在下半屏的触控板上。 */
