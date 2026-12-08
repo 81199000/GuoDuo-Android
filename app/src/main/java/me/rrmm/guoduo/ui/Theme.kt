@@ -16,6 +16,20 @@ object GD {
     val text2 = Color(0xFF9E9E9E)
     val text3 = Color(0xFF6B6B6B)
     val scrim = Color(0x99000000)
+    /** 画面上的玻璃按钮（右侧栏、返回键） */
+    val glass = Color(0x70202024)
+    val glassStroke = Color(0x24FFFFFF)
+    /** 面板里的方块按钮：没选中 / 选中（同 iOS tileOff / tileOn 夜晚值） */
+    val tileOff = Color(0x1AFFFFFF)
+    val tileOffStroke = Color(0x14FFFFFF)
+    val tileOn = Color(0xEBFFFFFF)
+    val tileOnText = Color(0xFF000000)
+    val warning = Color(0xFFFFC53D)
+    val onMedia = Color(0xFFFFFFFF)
+    val onMedia2 = Color(0xCCFFFFFF)
+    /** 半折叠下半屏（触控板）的底 */
+    val console = Color(0xFF09090B)
+    val panel = Color(0xFF1C1C1F)
     val radius = 10.dp
     val radiusSmall = 6.dp
 }

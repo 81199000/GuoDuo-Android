@@ -59,8 +59,21 @@ enum class Tab(val label: String, val icon: ImageVector) {
 
 class Nav(private val stack: SnapshotStateList<Route>) {
     fun open(ref: SeriesRef) { if (ref.id.isNotEmpty()) stack.add(Route.Detail(ref)) }
-    fun play(ref: SeriesRef, index: Int, positionMs: Long = 0) { if (ref.id.isNotEmpty()) stack.add(Route.Player(ref, index, positionMs)) }
+    fun play(ref: SeriesRef, index: Int, positionMs: Long = 0) {
+        if (ref.id.isEmpty()) return
+        // 播放页 → 详情 → 又点了一集：换掉原来那个播放页，返回时不用退两层
+        val below = stack.getOrNull(stack.lastIndex - 1)
+        if (stack.lastOrNull() is Route.Detail && below is Route.Player && below.ref.id == ref.id) {
+            stack.removeAt(stack.lastIndex); stack.removeAt(stack.lastIndex)
+        }
+        stack.add(Route.Player(ref, index, positionMs))
+    }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
+    /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
+    fun detailFromPlayer(ref: SeriesRef) {
+        val below = stack.getOrNull(stack.lastIndex - 1)
+        if (below is Route.Detail && below.ref.id == ref.id) back() else open(ref)
+    }
 }
 
 val LocalNav = staticCompositionLocalOf<Nav> { error("Nav 未提供") }
@@ -90,7 +103,7 @@ fun AppRoot(activity: Activity) {
                     holder.SaveableStateProvider("tab:${current.name}") {
                         when (current) {
                             Tab.Home -> HomeScreen()
-                            Tab.Feed -> FeedScreen()
+                            Tab.Feed -> FeedScreen(onBack = { tab = Tab.Home })
                             Tab.Search -> SearchScreen()
                             Tab.Mine -> MineScreen()
                         }
@@ -112,6 +125,8 @@ fun AppRoot(activity: Activity) {
 @Composable
 private fun Tabs(tab: Tab, onTab: (Tab) -> Unit, content: @Composable (Tab) -> Unit) {
     val posture = LocalPosture.current
+    // 推荐页同 iOS：整屏画面，不留标签栏，右侧栏上的返回键回首页
+    if (tab == Tab.Feed) { Box(Modifier.fillMaxSize()) { content(tab) }; return }
     if (posture.wide) {
         Row(Modifier.fillMaxSize()) {
             NavigationRail(containerColor = GD.bg) {

@@ -36,7 +36,10 @@ data class PlayItem(
     val key: String get() = "$seriesId#$index"
 }
 
-data class PlaySource(val url: String, val vid: String, val definition: String)
+data class PlaySource(val url: String, val vid: String, val definition: String, val available: List<String>)
+
+data class Comment(val id: String, val user: String, val avatar: String, val text: String, val likes: Long)
+data class CommentPage(val items: List<Comment>, val total: Long, val next: String, val more: Boolean)
 
 fun Throwable.readable(): String = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
@@ -65,11 +68,24 @@ object Api {
         val gears = Repo.play(vid, Repo.DEVICE_LEVEL_H265)
         if (gears.isEmpty()) throw IOException("没有拿到播放地址")
         val usable = VideoDecoderSupport.compatible(gears).ifEmpty { gears }
-        val gear = Repo.pickGear(usable, App.prefs().getString("quality", "720p"), PlaybackCompatibility.maxShortSide())
+        // "auto" = 这台机器能播的最高一档
+        val prefer = App.prefs().getString("quality", "720p").takeIf { it != "auto" } ?: ""
+        val gear = Repo.pickGear(usable, prefer, PlaybackCompatibility.maxShortSide())
             ?: throw IOException("没有这台设备能播的清晰度")
         val url = gear.mainUrl?.takeIf { it.isNotEmpty() } ?: throw IOException("播放地址为空")
         android.util.Log.i("GuoDuo", "清晰度可选=${gears.map { "${it.definition}/${it.codec}" }} 本机能播=${usable.map { it.definition }} 上限=${PlaybackCompatibility.maxShortSide()} 选中=${gear.definition}/${gear.codec}")
-        PlaySource(url, vid, gear.definition ?: "")
+        PlaySource(url, vid, gear.definition ?: "", usable.mapNotNull { it.definition }.distinct().sortedByDescending { it.filter(Char::isDigit).toIntOrNull() ?: 0 })
+    }
+
+    /** 这一集的评论。vid 还没拿到时核心会退到第 1 集 */
+    suspend fun comments(seriesId: String, vid: String?, cursor: String): CommentPage = io {
+        val res = Browse.comments(seriesId, vid ?: "", cursor)
+        val rows = res.optJSONArray("comment")
+        val items = (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it) }.map {
+            val user = it.optJSONObject("user_info")
+            Comment(it.optString("comment_id"), user?.optString("user_name") ?: "观众", user?.optString("user_avatar") ?: "", Browse.commentText(it), it.optLong("digg_count"))
+        }.filter { it.text.isNotBlank() }
+        CommentPage(items, res.optLong("comment_cnt"), res.optString("next_offset"), res.optBoolean("has_more"))
     }
 
     suspend fun history(): List<Store.Item> = io { Store.history() }
@@ -79,6 +95,14 @@ object Api {
     suspend fun toggleFavorite(ref: SeriesRef, vid: String?): Boolean = io {
         Store.toggleFavorite(ref.id, ref.title, ref.cover, vid)
         Store.isFavorite(ref.id)
+    }
+
+    /** 点赞只记在本机，按「哪一集」记 */
+    suspend fun isLiked(item: PlayItem): Boolean = io { Store.isLiked(item.key) }
+    suspend fun toggleLike(item: PlayItem): Boolean = io {
+        Store.favorites()   // 先让旧版「点赞并入收藏」的一次性迁移跑完，免得把这条当成一部剧并进去
+        Store.toggleLike(item.key, item.title, item.cover, item.vid)
+        Store.isLiked(item.key)
     }
 
     suspend fun markHistory(item: PlayItem, vid: String) = io {

@@ -47,13 +47,22 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     var positionMs by mutableLongStateOf(0L); private set
     var durationMs by mutableLongStateOf(0L); private set
     var definition by mutableStateOf(""); private set
-    var fast by mutableStateOf(false); private set
+    /** 手选的倍速 */
+    var rate by mutableFloatStateOf(1f); private set
+    /** 长按 2 倍速；锁定后松手也保持 */
+    var boost by mutableStateOf(false); private set
+    var boostLocked by mutableStateOf(false); private set
+    /** 这一集本机能播的清晰度 */
+    var definitions by mutableStateOf<List<String>>(emptyList()); private set
+    /** 取到播放地址后的分集 id（评论按它查） */
+    var vid by mutableStateOf<String?>(null); private set
+    /** 是用户自己按的暂停（不是缓冲、切后台） */
+    val userPaused: Boolean get() = !wantPlay
     /** 这一集自然播完 */
     var onEnded: (() -> Unit)? = null
 
     private var loadJob: Job? = null
-    private var vid: String? = null
-    private var wantPlay = true
+    private var wantPlay by mutableStateOf(true)
     private var released = false
 
     val player: ExoPlayer = run {
@@ -111,14 +120,15 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         loadJob?.cancel()
         player.stop()
         player.clearMediaItems()
-        player.setPlaybackSpeed(1f)
+        boost = false; boostLocked = false
+        player.setPlaybackSpeed(rate)
         current = item; vid = null; wantPlay = true
-        firstFrame = false; buffering = true; error = null; fast = false
+        firstFrame = false; buffering = true; error = null
         positionMs = startMs; durationMs = 0L; definition = ""
         loadJob = scope.launch {
             try {
                 val source = Api.source(item)
-                vid = source.vid; definition = source.definition
+                vid = source.vid; definition = source.definition; definitions = source.available
                 player.setMediaItem(MediaItem.fromUri(source.url))
                 player.prepare()
                 if (startMs > 0) player.seekTo(startMs)
@@ -153,11 +163,21 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         player.seekTo(to)
     }
 
-    fun speed(fastNow: Boolean) {
-        if (fast == fastNow) return
-        fast = fastNow
-        player.setPlaybackSpeed(if (fastNow) 2f else 1f)
+    /** 换倍速（「更多」里选的） */
+    fun rate(value: Float) { rate = value; applySpeed() }
+
+    /** 长按 2 倍速：按下开，松手关；锁定了松手不关 */
+    fun boost(on: Boolean) {
+        if (!on && boostLocked) return
+        boost = on; applySpeed()
     }
+    fun lockBoost() { boostLocked = true; boost = true; applySpeed() }
+    fun unlockBoost() { boostLocked = false }
+
+    private fun applySpeed() { player.setPlaybackSpeed(if (boost) 2f else rate) }
+
+    /** 换清晰度：从当前位置重新取这一集 */
+    fun reload() { current?.let { play(it, positionMs) } }
 
     /** 切到后台：停；回来：接着之前的状态 */
     fun background(hidden: Boolean) {

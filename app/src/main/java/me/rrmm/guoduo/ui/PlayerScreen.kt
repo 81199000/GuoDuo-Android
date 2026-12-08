@@ -1,49 +1,35 @@
 package me.rrmm.guoduo.ui
 
 import android.view.TextureView
-import androidx.compose.foundation.Canvas
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FormatListBulleted
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -51,6 +37,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -60,23 +47,20 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import ink.pengfei.lvguo.App
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rrmm.guoduo.data.Api
 import me.rrmm.guoduo.data.PlayItem
@@ -92,6 +76,9 @@ fun SeriesPlayerScreen(route: Route.Player) {
     var items by remember { mutableStateOf<List<PlayItem>?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    // 去详情再回来时接着刚才那一集那一秒（这页在导航栈里时一直记着）
+    var page by rememberSaveable { mutableIntStateOf(route.index) }
+    var positionMs by rememberSaveable { mutableLongStateOf(route.positionMs) }
 
     LaunchedEffect(route.ref.id, attempt) {
         error = null
@@ -101,7 +88,7 @@ fun SeriesPlayerScreen(route: Route.Player) {
             val title = detail.title.takeIf { it.isNotEmpty() } ?: route.ref.title
             val cover = route.ref.cover.takeIf { it.isNotEmpty() } ?: detail.cover
             items = detail.episodes.mapIndexed { i, e ->
-                PlayItem(route.ref.id, title, cover, i, e.index.takeIf { it > 0 } ?: (i + 1), e.vid, detail.episodes.size, track = true)
+                PlayItem(route.ref.id, title, cover, i, e.index.takeIf { it > 0 } ?: (i + 1), e.vid, detail.episodes.size, track = true, intro = detail.intro ?: "")
             }
         } catch (e: CancellationException) {
             throw e
@@ -115,18 +102,20 @@ fun SeriesPlayerScreen(route: Route.Player) {
         when {
             list != null -> PlayerPager(
                 items = list,
-                startPage = route.index.coerceIn(0, list.lastIndex),
-                startMs = route.positionMs,
+                startPage = page.coerceIn(0, list.lastIndex),
+                startMs = positionMs,
                 series = true,
                 onBack = { nav.back() },
+                onDetail = { nav.detailFromPlayer(SeriesRef(it.seriesId, it.title, it.cover)) },
+                onLeave = { p, ms -> page = p; positionMs = ms },
             )
             error != null -> {
                 ErrorBox(error ?: "") { attempt++ }
-                BackButton(Modifier.statusBarsPadding()) { nav.back() }
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp)) { nav.back() }
             }
             else -> {
                 Loading()
-                BackButton(Modifier.statusBarsPadding()) { nav.back() }
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp)) { nav.back() }
             }
         }
     }
@@ -168,7 +157,7 @@ object FeedModel {
 }
 
 @Composable
-fun FeedScreen() {
+fun FeedScreen(onBack: () -> Unit) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { if (FeedModel.items.isEmpty()) FeedModel.more() }
@@ -179,29 +168,158 @@ fun FeedScreen() {
                 startPage = FeedModel.page.coerceIn(0, FeedModel.items.lastIndex),
                 startMs = FeedModel.positionMs,
                 series = false,
-                onBack = null,
+                onBack = onBack,
+                onDetail = { nav.open(SeriesRef(it.seriesId, it.title, it.cover)) },
                 onNearEnd = { scope.launch { FeedModel.more() } },
-                onOpenSeries = { nav.open(SeriesRef(it.seriesId, it.title, it.cover)) },
+                onPlayEpisode = { item, index -> nav.play(SeriesRef(item.seriesId, item.title, item.cover), index) },
                 onLeave = { page, position -> FeedModel.page = page; FeedModel.positionMs = position },
             )
-            FeedModel.error != null -> ErrorBox(FeedModel.error ?: "") { scope.launch { FeedModel.more() } }
+            FeedModel.error != null -> {
+                ErrorBox(FeedModel.error ?: "") { scope.launch { FeedModel.more() } }
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp), onClick = onBack)
+            }
             else -> Loading()
         }
     }
 }
 
+// MARK: 播放页的界面状态
+
+/** 沉浸式：设置里的「自动沉浸式」默认开；按钮手动开关过就以按钮为准（本次运行有效）。 */
+object Immersive {
+    const val DELAY_MS = 5000L
+    var override by mutableStateOf<Boolean?>(null)
+    /** 推荐页上一部是不是正处在沉浸式：滑到下一部接着沉浸 */
+    var lastClean = false
+    val auto: Boolean get() = App.prefs().getBoolean("immersive_auto", true)
+    val on: Boolean get() = override ?: auto
+}
+
+/** 手势提示每次启动只弹一次（同 iOS HGGestureHint，只记在内存里）。 */
+object GestureHint {
+    var playerShown = false
+    var consoleShown = false
+}
+
+enum class MoreSub { Quality, Rate }
+
+class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
+    /** 沉浸式藏菜单中 */
+    var clean by mutableStateOf(Immersive.on && Immersive.lastClean)
+    var more by mutableStateOf(false)
+    var sub by mutableStateOf<MoreSub?>(null)
+    var comments by mutableStateOf(false)
+    var episodes by mutableStateOf(false)
+    var fill by mutableStateOf(App.prefs().getBoolean("fill_width", true)); private set
+    var quality by mutableStateOf(App.prefs().getString("quality", "720p") ?: "720p"); private set
+    var toast by mutableStateOf<String?>(null); private set
+    var seeking by mutableStateOf(false)
+    var seekMs by mutableLongStateOf(0L)
+    var heart by mutableStateOf(false); private set
+    var liked by mutableStateOf(false)
+    var favorite by mutableStateOf(false)
+    var hint by mutableStateOf(false)
+    private var anchor = 0L
+
+    fun flash(text: String) {
+        toast = text
+        scope.launch { delay(1400); if (toast == text) toast = null }
+    }
+
+    private fun safely(block: suspend () -> Unit) {
+        scope.launch { try { block() } catch (e: CancellationException) { throw e } catch (_: Throwable) { } }
+    }
+
+    fun toggleLike() { holder.current?.let { item -> safely { liked = Api.toggleLike(item) } } }
+
+    /** 双击：点赞（已经赞过不取消）+ 画面中间冒一个心 */
+    fun doubleTapLike() {
+        holder.current?.let { item -> if (!liked) safely { liked = Api.toggleLike(item) } }
+        heart = true
+        scope.launch { delay(650); heart = false }
+    }
+
+    fun toggleFavorite() {
+        holder.current?.let { item -> safely { favorite = Api.toggleFavorite(SeriesRef(item.seriesId, item.title, item.cover), item.vid) } }
+    }
+
+    fun fill(value: Boolean, say: Boolean = true) {
+        if (fill != value) { fill = value; App.prefs().edit().putBoolean("fill_width", value).apply() }
+        if (say) flash(if (value) "铺满全屏" else "完整画面")
+    }
+
+    /** 右侧栏 /「更多」里的「沉浸式」：没开 → 开并立刻藏菜单；开着（菜单露着）→ 关掉 */
+    fun toggleImmersive() {
+        more = false
+        if (Immersive.on && !clean) {
+            Immersive.override = false
+            flash(if (Immersive.auto) "已关闭沉浸式（自动沉浸式可在设置里关）" else "已退出沉浸式")
+        } else {
+            Immersive.override = true
+            clean = true
+            flash("沉浸式：暂停时显示菜单，播放 5 秒后自动隐藏")
+        }
+    }
+
+    /** 触控板上的「沉浸式」键 */
+    fun toggleConsoleImmersive() {
+        if (clean) {
+            Immersive.override = false; clean = false
+            flash("已退出沉浸式")
+        } else {
+            Immersive.override = true; more = false; clean = true
+            flash("沉浸式：播放时藏按钮，暂停显示")
+        }
+    }
+
+    fun seekStart() { anchor = holder.positionMs; seekMs = anchor; seeking = true }
+    fun seekBy(dx: Float, width: Float) {
+        val duration = holder.durationMs
+        if (duration <= 0) return
+        seekMs = (anchor + (dx / width.coerceAtLeast(1f) * duration * 0.9f).toLong()).coerceIn(0L, duration)
+    }
+    fun seekEnd(cancelled: Boolean) {
+        if (seeking && !cancelled) holder.seek(seekMs)
+        seeking = false
+    }
+
+    fun pickQuality(value: String) {
+        if (value == quality) return
+        quality = value
+        App.prefs().edit().putString("quality", value).apply()
+        holder.reload()
+        flash(if (value == "auto") "清晰度：自动" else "清晰度：$value")
+    }
+
+    fun pickRate(value: Float) { holder.rate(value); flash("倍速：${rateText(value)}") }
+}
+
+fun rateText(rate: Float): String = (if (rate % 1f == 0f) rate.toInt().toString() else rate.toString()) + "×"
+
+fun clock(ms: Long): String {
+    val seconds = (ms / 1000).coerceAtLeast(0)
+    return "%02d:%02d".format(seconds / 60, seconds % 60)
+}
+
 // MARK: 共用：一屏一个视频的竖向翻页
 
-@OptIn(ExperimentalMaterial3Api::class)
+/**
+ * 排法照 iOS 版在 Duo 上的三种姿态：
+ * 常规（直板机、外屏、摊平的内屏）= 整屏画面 + 右侧栏；评论在够宽的屏上开在右边一栏，否则从底下弹；
+ * 书本姿态（竖着半折叠）= 左画面、右半屏常驻选集，点评论临时换成评论；
+ * 桌面姿态（横着半折叠）= 上画面、下半屏是触控板。
+ */
 @Composable
 fun PlayerPager(
     items: List<PlayItem>,
     startPage: Int,
     startMs: Long,
     series: Boolean,
-    onBack: (() -> Unit)?,
+    onBack: () -> Unit,
+    onDetail: (PlayItem) -> Unit,
     onNearEnd: () -> Unit = {},
-    onOpenSeries: (PlayItem) -> Unit = {},
+    /** 推荐流里在选集上点了某一集 */
+    onPlayEpisode: (PlayItem, Int) -> Unit = { _, _ -> },
     onLeave: (page: Int, positionMs: Long) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
@@ -209,18 +327,20 @@ fun PlayerPager(
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = startPage) { items.size }
     val holder = remember { PlayerHolder(context.applicationContext, scope) }
+    val ui = remember { PlayerUi(holder, scope) }
     var started by remember { mutableStateOf(false) }
-    var favorite by remember { mutableStateOf(false) }
-    var sheet by remember { mutableStateOf(false) }
-    // 宽屏上可以把操作栏收起来整屏看；半折叠时两半不在一个平面，始终分开放
-    var fullscreen by rememberSaveable { mutableStateOf(false) }
     val leave by rememberUpdatedState(onLeave)
     val nearEnd by rememberUpdatedState(onNearEnd)
     val count by rememberUpdatedState(items.size)
 
+    val split = posture.split?.takeIf { it.separating }
+    val tabletop = split != null && !split.vertical
+    val book = split != null && split.vertical
+    val sidePane = split == null && posture.width >= 700.dp
+
     DisposableEffect(Unit) {
         holder.onEnded = { scope.launch { if (pager.currentPage + 1 < count) pager.animateScrollToPage(pager.currentPage + 1) } }
-        onDispose { leave(pager.currentPage, holder.positionMs); holder.release() }
+        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); holder.release() }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { holder.background(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { holder.background(false) }
@@ -235,92 +355,172 @@ fun PlayerPager(
         if (pager.settledPage >= items.size - 3) nearEnd()
     }
     val current = holder.current
-    LaunchedEffect(current?.seriesId) {
-        favorite = try { current?.let { Api.isFavorite(it.seriesId) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+    LaunchedEffect(current?.key) {
+        ui.comments = false; ui.sub = null
+        ui.favorite = try { current?.let { Api.isFavorite(it.seriesId) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+        ui.liked = try { current?.let { Api.isLiked(it) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
     }
-    val toggleFavorite: () -> Unit = {
-        current?.let { item ->
-            scope.launch {
-                try { favorite = Api.toggleFavorite(SeriesRef(item.seriesId, item.title, item.cover), item.vid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
-            }
+
+    // 沉浸式：播 5 秒藏菜单；面板开着、拖进度时不计时
+    val userPaused = holder.userPaused
+    val wantsClean = Immersive.on && !ui.clean && holder.playing && !userPaused && !ui.seeking && !ui.more && !ui.comments && !ui.episodes
+    LaunchedEffect(wantsClean) { if (wantsClean) { delay(Immersive.DELAY_MS); ui.clean = true } }
+    // 常规模式暂停立刻出菜单；半折叠暂停不退出，只让触控板按钮出来
+    LaunchedEffect(userPaused, tabletop) { if (userPaused && !tabletop) ui.clean = false }
+    // 手势提示：每次启动第一次看视频弹一次
+    LaunchedEffect(holder.firstFrame, tabletop) {
+        if (!holder.firstFrame) return@LaunchedEffect
+        if (tabletop && !GestureHint.consoleShown) { GestureHint.consoleShown = true; GestureHint.playerShown = true; ui.hint = true }
+        else if (!tabletop && !GestureHint.playerShown) { delay(4000); GestureHint.playerShown = true; ui.hint = true }
+    }
+    // 收提示单独计时：切集、换姿态打断上面那个也照样会收
+    LaunchedEffect(ui.hint) { if (ui.hint) { delay(if (tabletop) 6000 else 4000); ui.hint = false } }
+
+    BackHandler(ui.comments || ui.episodes || ui.sub != null) {
+        when {
+            ui.sub != null -> ui.sub = null
+            ui.comments -> ui.comments = false
+            else -> ui.episodes = false
         }
     }
 
-    // 半折叠、或者展开的大屏：画面一块、操作一块；其余（直板机 / 外屏）整屏画面上叠操作
-    val panes = posture.halfOpened || (posture.wide && !fullscreen)
-    // 横版的剧在竖着或接近方形的大窗口里（折叠屏展开、竖拿平板）：画面放上面占满宽，比挤在半边大一倍。
-    // 只对整部剧这样排（各集比例一样）；推荐流里横竖混着来，跟着变会来回跳。
-    val landscapeVideo = holder.aspect > 1.2f
-    val stackHeight = if (series && landscapeVideo && !posture.halfOpened && posture.height >= posture.width * 0.8f) {
-        minOf(posture.width / holder.aspect, posture.height * 0.55f)
-    } else null
-    if (panes) {
-        TwoPane(
-            first = {
-                Box(Modifier.fillMaxSize().background(Color.Black)) {
-                    VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->
-                        VideoPage(items[page], holder)
-                    }
-                    if (onBack != null) BackButton(Modifier.statusBarsPadding(), onBack)
-                }
-            },
+    val item = current ?: items.getOrNull(pager.currentPage)
+    val detail: () -> Unit = { item?.let(onDetail) }
+    val step: (Int) -> Unit = { delta ->
+        val to = pager.currentPage + delta
+        when {
+            to < 0 -> ui.flash(if (series) "已经是第一集" else "已经是第一部")
+            to >= items.size -> ui.flash(if (series) "已经是最后一集" else "后面没有了")
+            else -> scope.launch { pager.animateScrollToPage(to) }
+        }
+    }
+    val pick: (Int) -> Unit = { index ->
+        if (series) scope.launch { pager.scrollToPage(index) } else item?.let { onPlayEpisode(it, index) }
+    }
+
+    val video: @Composable (Boolean) -> Unit = { console ->
+        VideoArea(items, pager, ui, series, console, onBack, detail)
+    }
+    val commentsPane: @Composable () -> Unit = {
+        if (item != null) CommentPanel(item, holder.vid, fillsPane = true) { ui.comments = false }
+    }
+
+    when {
+        tabletop -> TwoPane(
+            first = { video(true) },
             second = {
-                ControlPane(
-                    item = current ?: items.getOrNull(pager.currentPage), holder = holder, items = items, series = series, favorite = favorite,
-                    tabletop = stackHeight != null || (posture.halfOpened && posture.split?.vertical == false),
-                    onFavorite = toggleFavorite, onOpenSeries = onOpenSeries,
-                    onPick = { scope.launch { pager.scrollToPage(it) } },
-                    onFullscreen = if (posture.halfOpened) null else ({ fullscreen = true }),
-                )
-            },
-            // 横过来的直板机不够高，画面那块给窄一点，操作栏多留地方
-            firstWeight = if (landscapeVideo) 0.6f else if (posture.roomy) 0.5f else 0.4f,
-            stackFirst = stackHeight,
-        )
-    } else {
-        Box(Modifier.fillMaxSize().background(Color.Black)) {
-            VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->
-                val item = items[page]
-                Box(Modifier.fillMaxSize()) {
-                    VideoPage(item, holder)
-                    Overlay(
-                        item = item, holder = holder, series = series,
-                        favorite = favorite && holder.current?.seriesId == item.seriesId,
-                        onFavorite = toggleFavorite, onEpisodes = { sheet = true }, onOpenSeries = { onOpenSeries(item) },
-                        onSplit = if (posture.wide) ({ fullscreen = false }) else null,
+                when {
+                    ui.comments -> commentsPane()
+                    ui.episodes && item != null -> EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) })
+                    else -> ConsolePane(
+                        ui = ui, item = item,
+                        onBack = onBack,
+                        onEpisodes = { if (series) ui.episodes = true else detail() },
+                        onDetail = detail,
+                        onNext = { step(1) }, onPrevious = { step(-1) },
                     )
                 }
-            }
-            if (onBack != null) BackButton(Modifier.statusBarsPadding(), onBack)
+            },
+        )
+        book -> TwoPane(
+            first = { video(false) },
+            second = {
+                if (ui.comments) commentsPane()
+                else if (item != null) EpisodePane(item, series, items, onClose = null, onPick = pick)
+            },
+        )
+        sidePane -> Row(Modifier.fillMaxSize()) {
+            Box(Modifier.weight(1f).fillMaxHeight()) { video(false) }
+            if (ui.comments) Box(Modifier.width(min(380.dp, posture.width * 0.42f)).fillMaxHeight()) { commentsPane() }
         }
-        if (sheet && series) {
-            ModalBottomSheet(onDismissRequest = { sheet = false }, containerColor = GD.surface) {
-                Text("选集 · 全 ${items.size} 集", color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
-                EpisodeGrid(items, pager, Modifier.fillMaxWidth().height(320.dp)) { sheet = false; scope.launch { pager.scrollToPage(it) } }
+        // 窄屏同 iOS：评论从底下弹出来盖住下面 62%，画面不动
+        else -> {
+            video(false)
+            if (ui.comments && item != null) CommentSheet(item, holder.vid) { ui.comments = false }
+        }
+    }
+    if (ui.more && item != null && !tabletop) MoreSheet(ui, item, onDetail = { ui.more = false; detail() })
+}
+
+/** 画面这一块：翻页的视频 + 叠在上面的菜单。console = 桌面姿态的上半屏，菜单都在下半屏的触控板上。 */
+@Composable
+private fun VideoArea(
+    items: List<PlayItem>, pager: PagerState, ui: PlayerUi, series: Boolean, console: Boolean,
+    onBack: () -> Unit, onDetail: () -> Unit,
+) {
+    val holder = ui.holder
+    val chrome = !console && !(ui.clean && !holder.userPaused)
+    Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->
+            val item = items[page]
+            Box(Modifier.fillMaxSize()) {
+                VideoPage(item, ui, console, onBack, onDetail)
+                AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) }
             }
         }
+        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onBack) }
+        // 桌面姿态：暂停时左上角出剧名
+        val current = holder.current
+        if (console && holder.userPaused && current != null) ConsoleTitle(current, holder)
+        if (ui.seeking) SeekBadge(ui, Modifier.align(Alignment.Center))
+        if (holder.boost) Text(
+            if (holder.boostLocked) "2× 已锁定 · 上滑解锁" else "2× 快进中 · 下滑锁定",
+            color = GD.onMedia, fontSize = 12.sp,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp).background(GD.scrim, CircleShape).padding(horizontal = 12.dp, vertical = 6.dp),
+        )
+        AnimatedVisibility(ui.heart, Modifier.align(Alignment.Center), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
+            Icon(Icons.Filled.Favorite, contentDescription = null, tint = GD.accent, modifier = Modifier.size(96.dp))
+        }
+        AnimatedVisibility(ui.hint && !console, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
+            HintCard(listOf("双指左滑：剧集详情", "双指右滑：返回", "双击点赞　长按 2 倍速", "左右滑快进快退"))
+        }
+        val toast = ui.toast
+        if (toast != null) Text(
+            toast, color = GD.onMedia, fontSize = 13.sp,
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 50.dp, start = 24.dp, end = 24.dp)
+                .background(GD.scrim, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+        )
     }
 }
 
 /** 一屏：画面（只有当前这一屏接播放器）+ 中间的状态。 */
 @Composable
-private fun VideoPage(item: PlayItem, holder: PlayerHolder) {
+private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: () -> Unit, onDetail: () -> Unit) {
+    val holder = ui.holder
     val isCurrent = holder.current?.key == item.key
-    Box(
-        Modifier.fillMaxSize().background(Color.Black).pointerInput(isCurrent) {
-            if (isCurrent) detectTapGestures(
-                onTap = { holder.toggle() },
-                onLongPress = { holder.speed(true) },
-                onPress = { tryAwaitRelease(); holder.speed(false) },
-            )
-        },
+    val back by rememberUpdatedState(onBack)
+    val detail by rememberUpdatedState(onDetail)
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(Color.Black).clipToBounds().then(
+            // 桌面姿态手都放在下半屏的触控板上，画面不接手势，只留上下滑翻页
+            if (!isCurrent || console) Modifier else Modifier.mediaGestures {
+                MediaGestures(
+                    onTap = { holder.toggle() },
+                    onDoubleTap = { ui.doubleTapLike() },
+                    onHold = { holder.boost(it) },
+                    onHoldLock = { down -> if (down) holder.lockBoost() else holder.unlockBoost() },
+                    onSeekStart = { ui.seekStart() },
+                    onSeek = { dx, width -> ui.seekBy(dx, width) },
+                    onSeekEnd = { ui.seekEnd(it) },
+                    onTwoSwipe = { when (it) { Swipe.Left -> detail(); Swipe.Right -> back(); else -> Unit } },
+                    onPinch = { ui.fill(it) },
+                )
+            },
+        ),
         contentAlignment = Alignment.Center,
     ) {
         if (isCurrent) {
+            // 铺满只在画面和屏幕同为竖或同为横时生效（同 iOS DYVideoFit）；否则完整显示
+            val box = maxWidth / maxHeight
+            val aspect = holder.aspect.coerceIn(0.3f, 3f)
+            val cover = ui.fill && (aspect < 1f) == (box < 1f)
+            val byWidth = (aspect > box) != cover
+            val w = if (byWidth) maxWidth else maxHeight * aspect
+            val h = if (byWidth) maxWidth / aspect else maxHeight
             AndroidView(
                 factory = { TextureView(it).also { view -> view.keepScreenOn = true; holder.player.setVideoTextureView(view) } },
                 onRelease = { holder.player.clearVideoTextureView(it) },
-                modifier = Modifier.aspectRatio(holder.aspect.coerceIn(0.3f, 3f)),
+                modifier = Modifier.requiredSize(w, h),
             )
         }
         // 首帧出来之前垫封面，不闪黑
@@ -336,155 +536,8 @@ private fun VideoPage(item: PlayItem, holder: PlayerHolder) {
                     TextButton(onClick = { holder.retry() }) { Text("重试", color = GD.accent) }
                 }
                 holder.buffering -> CircularProgressIndicator(color = GD.text, strokeWidth = 2.dp, modifier = Modifier.size(36.dp))
-                !holder.playing && holder.firstFrame -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = Color(0xCCFFFFFF), modifier = Modifier.size(72.dp))
+                holder.userPaused && holder.firstFrame -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = GD.onMedia2, modifier = Modifier.size(72.dp))
             }
-            if (holder.fast) Text(
-                "2 倍速播放中", color = GD.text, fontSize = 13.sp,
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp).background(GD.scrim, CircleShape).padding(horizontal = 12.dp, vertical = 5.dp),
-            )
         }
     }
-}
-
-/** 整屏播放时叠在画面上的信息和按钮（跟着这一屏一起滑走）。 */
-@Composable
-private fun Overlay(
-    item: PlayItem, holder: PlayerHolder, series: Boolean, favorite: Boolean,
-    onFavorite: () -> Unit, onEpisodes: () -> Unit, onOpenSeries: () -> Unit, onSplit: (() -> Unit)?,
-) {
-    val isCurrent = holder.current?.key == item.key
-    Box(Modifier.fillMaxSize()) {
-        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xB3000000)))))
-        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding()) {
-            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f).padding(bottom = 4.dp)) {
-                    Text(item.title, color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                    Text(episodeLine(item, if (isCurrent) holder.definition else ""), color = Color(0xCCFFFFFF), fontSize = 13.sp, modifier = Modifier.padding(top = 3.dp))
-                    if (!series && item.intro.isNotEmpty()) Text(item.intro, color = Color(0xB3FFFFFF), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(start = 12.dp, bottom = 4.dp)) {
-                    SideButton(if (favorite) Icons.Filled.Check else Icons.Filled.Add, if (favorite) "已追" else "追剧", onFavorite)
-                    if (series) SideButton(Icons.Filled.FormatListBulleted, "选集", onEpisodes)
-                    else SideButton(Icons.Filled.FormatListBulleted, "全集", onOpenSeries)
-                    if (onSplit != null) SideButton(Icons.Filled.FullscreenExit, "分栏", onSplit)
-                }
-            }
-            if (isCurrent) Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Progress(holder, Modifier.weight(1f).height(36.dp))
-                Text(timeLine(holder), color = Color(0xCCFFFFFF), fontSize = 11.sp, modifier = Modifier.padding(start = 12.dp))
-            } else Spacer(Modifier.height(36.dp))
-        }
-    }
-}
-
-/** 半折叠 / 大屏：另一块上的操作台。tabletop = 折痕横着，这块在下半屏。 */
-@Composable
-private fun ControlPane(
-    item: PlayItem?, holder: PlayerHolder, items: List<PlayItem>, series: Boolean, favorite: Boolean, tabletop: Boolean,
-    onFavorite: () -> Unit, onOpenSeries: (PlayItem) -> Unit, onPick: (Int) -> Unit, onFullscreen: (() -> Unit)?,
-) {
-    Column(
-        Modifier.fillMaxSize().background(GD.bg)
-            .then(if (tabletop) Modifier else Modifier.statusBarsPadding())
-            .navigationBarsPadding().padding(horizontal = 16.dp, vertical = 12.dp),
-    ) {
-        if (item == null) { Loading(); return@Column }
-        Text(item.title, color = GD.text, fontSize = 19.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(episodeLine(item, holder.definition), color = GD.text2, fontSize = 13.sp, modifier = Modifier.padding(top = 4.dp))
-        Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { holder.toggle() }) {
-                Icon(if (holder.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, contentDescription = if (holder.playing) "暂停" else "播放", tint = GD.text, modifier = Modifier.size(30.dp))
-            }
-            Progress(holder, Modifier.weight(1f).height(36.dp))
-            Text(timeLine(holder), color = GD.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 8.dp))
-        }
-        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PillButton(if (favorite) "已追" else "追剧", if (favorite) Icons.Filled.Check else Icons.Filled.Add, GD.surfaceHigh, Modifier.weight(1f), onClick = onFavorite)
-            if (!series) PillButton("看全集", Icons.Filled.FormatListBulleted, GD.accent, Modifier.weight(1f)) { onOpenSeries(item) }
-            if (onFullscreen != null) PillButton("全屏", Icons.Filled.Fullscreen, GD.surfaceHigh, Modifier.weight(1f), onClick = onFullscreen)
-        }
-        if (series) {
-            Text("选集 · 全 ${items.size} 集", color = GD.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
-            EpisodeGrid(items, null, Modifier.fillMaxWidth().weight(1f), currentKey = item.key, onPick = onPick)
-        } else if (item.intro.isNotEmpty()) {
-            Text(item.intro, color = GD.text2, fontSize = 14.sp, lineHeight = 21.sp, modifier = Modifier.padding(top = 6.dp))
-        }
-    }
-}
-
-@Composable
-private fun EpisodeGrid(items: List<PlayItem>, pager: PagerState?, modifier: Modifier, currentKey: String? = null, onPick: (Int) -> Unit) {
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(52.dp),
-        contentPadding = PaddingValues(horizontal = if (pager != null) 16.dp else 0.dp, vertical = 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-        modifier = modifier,
-    ) {
-        itemsIndexed(items, key = { _, it -> it.key }) { i, it ->
-            EpisodeCell(it.number, selected = if (pager != null) pager.currentPage == i else it.key == currentKey) { onPick(i) }
-        }
-    }
-}
-
-/** 进度条：细轨道 + 小圆点，整条都能点和拖。 */
-@Composable
-private fun Progress(holder: PlayerHolder, modifier: Modifier) {
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val duration = holder.durationMs
-    val fraction = (dragging ?: if (duration > 0) holder.positionMs.toFloat() / duration else 0f).coerceIn(0f, 1f)
-    Canvas(
-        modifier.pointerInput(duration) {
-            if (duration <= 0) return@pointerInput
-            awaitEachGesture {
-                val down = awaitFirstDown()
-                down.consume()
-                dragging = (down.position.x / size.width).coerceIn(0f, 1f)
-                while (true) {
-                    val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
-                    if (!change.pressed) break
-                    change.consume()
-                    dragging = (change.position.x / size.width).coerceIn(0f, 1f)
-                }
-                dragging?.let { holder.seek((it * duration).toLong()) }
-                dragging = null
-            }
-        },
-    ) {
-        val y = size.height / 2
-        val track = (if (dragging != null) 5.dp else 3.dp).toPx()
-        drawLine(Color(0x55FFFFFF), Offset(0f, y), Offset(size.width, y), track, StrokeCap.Round)
-        if (duration > 0) {
-            drawLine(GD.text, Offset(0f, y), Offset(size.width * fraction, y), track, StrokeCap.Round)
-            drawCircle(GD.text, (if (dragging != null) 8.dp else 5.dp).toPx(), Offset(size.width * fraction, y))
-        }
-    }
-}
-
-@Composable
-private fun SideButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Column(Modifier.clip(RoundedCornerShape(GD.radius)).clickable(onClick = onClick).padding(6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Icon(icon, contentDescription = label, tint = GD.text, modifier = Modifier.size(30.dp))
-        Text(label, color = GD.text, fontSize = 11.sp)
-    }
-}
-
-@Composable
-fun BackButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = modifier.padding(4.dp)) {
-        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text)
-    }
-}
-
-private fun episodeLine(item: PlayItem, definition: String): String = buildString {
-    append("第 ${item.number} 集")
-    if (item.total > 0) append(" · 全 ${item.total} 集")
-    if (definition.isNotEmpty()) append(" · $definition")
-}
-
-private fun timeLine(holder: PlayerHolder): String = "${clock(holder.positionMs)} / ${clock(holder.durationMs)}"
-
-private fun clock(ms: Long): String {
-    val seconds = (ms / 1000).coerceAtLeast(0)
-    return "%02d:%02d".format(seconds / 60, seconds % 60)
 }

@@ -87,18 +87,9 @@ fun TwoPane(
     second: @Composable () -> Unit,
     modifier: Modifier = Modifier,
     firstWeight: Float = 0.45f,
-    /** 给了就上下排：第一块在上、占这么高。只在没有半折叠时生效（半折叠必须按折痕分） */
-    stackFirst: Dp? = null,
 ) {
     // 摊平且折痕横着时不上下分（上半屏放竖屏视频太小），按左右比例分
-    val split = LocalPosture.current.split?.takeIf { it.separating || (it.vertical && stackFirst == null) }
-    if (stackFirst != null && split == null) {
-        Column(modifier.fillMaxSize()) {
-            Box(Modifier.height(stackFirst).fillMaxWidth()) { first() }
-            Box(Modifier.weight(1f).fillMaxWidth()) { second() }
-        }
-        return
-    }
+    val split = LocalPosture.current.split?.takeIf { it.separating || it.vertical }
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier.fillMaxSize().onGloballyPositioned { origin = it.positionInWindow() }) {
