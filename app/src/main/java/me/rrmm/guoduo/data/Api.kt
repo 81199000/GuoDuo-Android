@@ -94,6 +94,10 @@ object Api {
 
     suspend fun search(query: String, page: Int): OnlineSearch.Page = io { OnlineSearch.page(query, page) }
 
+    /** 在西饭 / 河马里搜（不走取源核心） */
+    suspend fun sourceSearch(source: String, query: String, page: Int): OtherSources.Page =
+        withContext(Dispatchers.IO) { OtherSources.search(source, query, page) }
+
     suspend fun source(item: PlayItem): PlaySource = io {
         val vid = item.vid?.takeIf { it.isNotEmpty() }
             ?: Repo.detail(item.seriesId).episodes.getOrNull(item.index)?.vid?.takeIf { it.isNotEmpty() }

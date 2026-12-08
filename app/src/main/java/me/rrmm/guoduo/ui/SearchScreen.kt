@@ -1,5 +1,24 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import ink.pengfei.lvguo.net.OtherSources
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +36,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed as listItemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -59,8 +79,12 @@ object SearchModel {
     var suggestions by mutableStateOf<List<String>>(emptyList())
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
+    /** 搜哪个片源：空 = 红果，另外是西饭 / 河马 */
+    var source by mutableStateOf("")
     private var page by mutableIntStateOf(0)
     private var more = false
+
+    fun clear() { text = ""; query = ""; results.clear(); error = null; suggestions = emptyList() }
 
     suspend fun search(word: String) {
         val q = word.trim()
@@ -73,12 +97,20 @@ object SearchModel {
         if (loading || !more || query.isEmpty()) return
         loading = true; error = null
         try {
-            val result = Api.search(query, page + 1)
-            page = result.number.coerceAtLeast(page + 1)
             val known = results.mapTo(HashSet()) { it.seriesId }
-            val fresh = result.items.filter { known.add(it.seriesId) }
+            val fresh: List<Series>
+            if (source.isEmpty()) {
+                val result = Api.search(query, page + 1)
+                page = result.number.coerceAtLeast(page + 1)
+                fresh = result.items.filter { known.add(it.seriesId) }
+                more = result.more && fresh.isNotEmpty()
+            } else {
+                val result = Api.sourceSearch(source, query, page + 1)
+                page += 1
+                fresh = result.items.filter { known.add(it.seriesId) }
+                more = result.more && fresh.isNotEmpty()
+            }
             results.addAll(fresh)
-            more = result.more && fresh.isNotEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -89,6 +121,9 @@ object SearchModel {
     }
 }
 
+private val sources = listOf("" to "红果", OtherSources.XIFAN to "西饭", OtherSources.HEMA to "河马")
+
+/** 搜索页，排法同 iOS：胶囊搜索框 → 片源三选一 → 没输入时「热门搜索」一行横滑 +「为你推荐」列表 */
 @Composable
 fun SearchScreen() {
     val nav = LocalNav.current
@@ -98,49 +133,62 @@ fun SearchScreen() {
     val keyboard = LocalSoftwareKeyboardController.current
     val submit: (String) -> Unit = { word -> keyboard?.hide(); focus.clearFocus(); scope.launch { SearchModel.search(word) } }
     val model = SearchModel
+    val home = HomeModel
 
-    // 联想词：停手 300 毫秒再查
-    LaunchedEffect(model.text) {
+    // 联想词：停手 250 毫秒再查；只有红果有联想
+    LaunchedEffect(model.text, model.source) {
         val typed = model.text.trim()
-        if (typed.isEmpty() || typed == model.query) { model.suggestions = emptyList(); return@LaunchedEffect }
-        delay(300)
-        model.suggestions = try { Api.suggest(typed) } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
+        if (model.source.isNotEmpty() || typed.isEmpty() || typed == model.query) { model.suggestions = emptyList(); return@LaunchedEffect }
+        delay(250)
+        model.suggestions = try { Api.suggest(typed).filter { it != "热搜" } } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
     }
+    LaunchedEffect(Unit) { home.load("all", "ranklist_hot_search_sc"); home.load("all", "ranklist_hot_sc") }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
-        TextField(
-            value = model.text,
-            onValueChange = { model.text = it },
-            placeholder = { Text("搜剧名", color = GD.text3) },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text2) },
-            trailingIcon = {
-                if (model.text.isNotEmpty()) IconButton(onClick = { model.text = ""; model.query = ""; model.results.clear(); model.error = null }) {
-                    Icon(Icons.Filled.Close, contentDescription = "清空", tint = GD.text2)
-                }
-            },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { submit(model.text) }),
-            shape = RoundedCornerShape(GD.radius),
-            colors = TextFieldDefaults.colors(
-                focusedContainerColor = GD.surface, unfocusedContainerColor = GD.surface,
-                focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
-                focusedTextColor = GD.text, unfocusedTextColor = GD.text, cursorColor = GD.accent,
-            ),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-        )
+    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().imePadding(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp).fillMaxWidth().height(42.dp).background(GD.surface, CircleShape).padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text3, modifier = Modifier.size(20.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (model.text.isEmpty()) Text("剧名 / 演员 / 题材", color = GD.text3, fontSize = 16.sp, maxLines = 1)
+                BasicTextField(
+                    value = model.text, onValueChange = { model.text = it }, singleLine = true,
+                    textStyle = TextStyle(color = GD.text, fontSize = 16.sp), cursorBrush = SolidColor(GD.accent),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { submit(model.text) }),
+                    modifier = Modifier.fillMaxWidth().semantics { contentDescription = "搜索框" },
+                )
+            }
+            if (model.text.isNotEmpty()) Icon(
+                Icons.Filled.Cancel, contentDescription = "清空", tint = GD.text3,
+                modifier = Modifier.size(20.dp).clip(CircleShape).clickable { model.clear() },
+            )
+        }
+        // 片源三选一（分段控件）
+        Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(34.dp).background(GD.surface, RoundedCornerShape(9.dp)).padding(2.dp)) {
+            sources.forEach { (id, name) ->
+                val on = model.source == id
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(RoundedCornerShape(7.dp)).background(if (on) GD.surfaceHigh else Color.Transparent)
+                        .clickable { if (!on) { model.source = id; if (model.query.isNotEmpty()) scope.launch { model.search(model.query) } } },
+                    contentAlignment = Alignment.Center,
+                ) { Text(name, color = if (on) GD.text else GD.text2, fontSize = 14.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal) }
+            }
+        }
         when {
-            model.suggestions.isNotEmpty() -> LazyColumn(Modifier.fillMaxSize()) {
+            model.suggestions.isNotEmpty() && model.text.trim() != model.query -> LazyColumn(Modifier.fillMaxSize()) {
                 items(model.suggestions) { word ->
-                    Text(
-                        word, color = GD.text, fontSize = 15.sp,
-                        modifier = Modifier.fillMaxWidth().clickable { submit(word) }.padding(horizontal = 20.dp, vertical = 13.dp),
-                    )
+                    Row(Modifier.fillMaxWidth().clickable { submit(word) }.padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
+                        Text(word, color = GD.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                 }
             }
+            model.query.isEmpty() && model.source.isEmpty() -> Idle(submit)
             model.results.isNotEmpty() -> LazyVerticalGrid(
                 columns = GridCells.Adaptive(if (posture.roomy) 132.dp else 104.dp),
-                contentPadding = PaddingValues(16.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.fillMaxSize(),
@@ -157,7 +205,56 @@ fun SearchScreen() {
             model.loading -> Loading()
             model.error != null -> ErrorBox(model.error ?: "") { scope.launch { model.search(model.query) } }
             model.query.isNotEmpty() -> ErrorBox("没有搜到「${model.query}」")
-            else -> ErrorBox("输入剧名，按键盘上的搜索")
+            else -> ErrorBox("搜索${sources.first { it.first == model.source }.second}")
+        }
+    }
+}
+
+/** 没输入时：热门搜索（热搜榜前 10，点了直接搜）+ 为你推荐（左封面 / 中剧名 / 右播放） */
+@Composable
+private fun Idle(submit: (String) -> Unit) {
+    val nav = LocalNav.current
+    val scope = rememberCoroutineScope()
+    val hot = (HomeModel.rows["all|ranklist_hot_search_sc"] ?: emptyList()).take(10)
+    val rec = HomeModel.rows["all|ranklist_hot_sc"]
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (hot.isNotEmpty()) {
+            item { Text("热门搜索", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 6.dp)) }
+            // 一行横滑：不占竖向空间，「为你推荐」留在首屏
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listItemsIndexed(hot) { i, s ->
+                        Row(
+                            Modifier.height(32.dp).widthIn(max = 220.dp).clip(CircleShape).background(GD.surface).clickable { submit(s.title ?: "") }.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Text("${i + 1}", color = if (i < 3) GD.accent else GD.text3, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(s.title ?: "", color = GD.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+        item { Text("为你推荐", color = GD.text, fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 16.dp, top = 10.dp)) }
+        if (rec == null) item { Box(Modifier.fillMaxWidth().height(120.dp)) { Loading() } }
+        items(rec ?: emptyList(), key = { it.seriesId }) { s ->
+            Row(Modifier.fillMaxWidth().clickable { nav.open(s.ref()) }.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Cover(s.cover, Modifier.size(66.dp, 88.dp).clip(RoundedCornerShape(6.dp)), requestWidthPx = 240)
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(s.title ?: "", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    val sub = listOf(s.playText(), s.epText()).filter { it.isNotEmpty() }.joinToString(" · ")
+                    if (sub.isNotEmpty()) Text(sub, color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                Icon(
+                    Icons.Outlined.PlayCircle, contentDescription = "播放 ${s.title ?: ""}", tint = GD.text,
+                    modifier = Modifier.size(38.dp).clip(CircleShape).clickable {
+                        scope.launch {
+                            val seen = try { Api.watched(s.seriesId ?: "") } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                            nav.play(s.ref(), seen?.episodeIndex?.coerceAtLeast(0) ?: 0, seen?.resumeMs() ?: 0L)
+                        }
+                    },
+                )
+            }
         }
     }
 }
