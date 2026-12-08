@@ -1,5 +1,11 @@
 package me.rrmm.guoduo.ui
 
+import me.rrmm.guoduo.update.Updater
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Sync
+import android.net.Uri
+import android.content.Intent
+import android.app.Activity
 import androidx.compose.material.icons.filled.Tv
 import me.rrmm.guoduo.data.TvStore
 import androidx.compose.material.icons.filled.Subtitles
@@ -161,10 +167,21 @@ fun SettingsScreen() {
                             Chevron()
                         }
                     }
-                    Group("关于", footer = "果多是自由软件，按 GPL-3.0 协议发布：拿到安装包的人有权拿到对应源码。源码和第三方声明随安装包一起提供。") {
+                    Group("关于", footer = "果多是自由软件，按 GPL-3.0 协议发布：拿到安装包的人有权拿到对应源码。源码和安装包放在同一个下载地址，第三方声明在源码包里。") {
                         SettingRow(Icons.Filled.Info, GD.settingGray, "果多") {
-                            Text("v${BuildConfig.VERSION_NAME}", color = GD.text2, fontSize = 15.sp)
+                            Text("v${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = GD.text2, fontSize = 15.sp)
                         }
+                        Divider()
+                        SettingRow(Icons.Filled.Sync, GD.settingGray, "检查更新", onClick = { (context as? Activity)?.let { Updater.onSettingsClick(it) } }) {
+                            Text(Updater.label(), color = if (Updater.phase == Updater.Phase.Idle) GD.text2 else GD.accent, fontSize = 15.sp)
+                            Chevron()
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Download, GD.settingGray, "这一版的源码", "跟安装包放在一起，点了用浏览器下载", onClick = {
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dl.oneduo.app/guoduo/android/v${BuildConfig.VERSION_NAME}/guoduo-android-${BuildConfig.VERSION_NAME}-src.tar.gz")))
+                            } catch (_: Throwable) { }
+                        }) { Chevron() }
                         Divider()
                         SettingRow(Icons.Filled.Memory, GD.settingGray, "取源核心", "hongguo-drama · GPL-3.0") {
                             Text(CoreBridge.version().ifEmpty { "未启动" }, color = GD.text2, fontSize = 15.sp)

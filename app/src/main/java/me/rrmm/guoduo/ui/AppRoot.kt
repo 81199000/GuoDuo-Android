@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import me.rrmm.guoduo.update.UpdateHost
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
@@ -132,6 +133,7 @@ fun AppRoot(activity: Activity) {
                     }
                 }
             }
+            UpdateHost(activity, quiet = onMedia)
         }
     }
 }

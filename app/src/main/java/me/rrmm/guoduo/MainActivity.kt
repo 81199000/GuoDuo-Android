@@ -10,6 +10,7 @@ import androidx.activity.enableEdgeToEdge
 import me.rrmm.guoduo.ui.AppRoot
 import me.rrmm.guoduo.ui.GuoDuoTheme
 import me.rrmm.guoduo.ui.Pip
+import me.rrmm.guoduo.update.Updater
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -19,6 +20,17 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent { GuoDuoTheme { AppRoot(this) } }
+        Updater.cleanup(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        Updater.onResume(this)
+    }
+
+    override fun onPause() {
+        Updater.onPause(this)
+        super.onPause()
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

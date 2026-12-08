@@ -1,3 +1,10 @@
+// 正式签名：GUODUO_SIGNING_ENV 指向一个 env 文件（LVGUO_KEYSTORE / LVGUO_STORE_PASSWORD / LVGUO_KEY_ALIAS / LVGUO_KEY_PASSWORD），
+// 文件和 keystore 都不入库。没配时 assembleRelease 只出未签名包，发版脚本会拦下。
+val signingEnv: Map<String, String> = System.getenv("GUODUO_SIGNING_ENV")
+    ?.let { File(it) }?.takeIf { it.isFile }?.readLines()
+    ?.mapNotNull { line -> line.split("=", limit = 2).takeIf { it.size == 2 && !line.trimStart().startsWith("#") }?.let { it[0].trim() to it[1].trim() } }
+    ?.toMap() ?: emptyMap()
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -12,16 +19,28 @@ android {
         applicationId = "me.rrmm.guoduo"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // -Pgd.versionCode=N 只给验更新流程用：出一个版本号更低的包，装上后看它能不能自己更新上来
+        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 2
+        versionName = "0.1.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures {
         buildConfig = true
         compose = true
     }
+    signingConfigs {
+        if (signingEnv["LVGUO_KEYSTORE"] != null) create("release") {
+            storeFile = file(signingEnv.getValue("LVGUO_KEYSTORE"))
+            storePassword = signingEnv["LVGUO_STORE_PASSWORD"]
+            keyAlias = signingEnv["LVGUO_KEY_ALIAS"]
+            keyPassword = signingEnv["LVGUO_KEY_PASSWORD"]
+        }
+    }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
     // 核心库沿用果多 TV 的装载方式：解压到 nativeLibraryDir 再 System.loadLibrary
     packaging { jniLibs { useLegacyPackaging = true } }
