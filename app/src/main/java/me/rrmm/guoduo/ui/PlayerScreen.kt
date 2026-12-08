@@ -219,6 +219,9 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var liked by mutableStateOf(false)
     var favorite by mutableStateOf(false)
     var hint by mutableStateOf(false)
+    /** 这台机器能不能画中画；进小窗的动作由播放页接上（要拿 Activity） */
+    var pipSupported by mutableStateOf(false)
+    var enterPip: () -> Unit = {}
     private var anchor = 0L
 
     fun flash(text: String) {
@@ -342,6 +345,19 @@ fun PlayerPager(
         holder.onEnded = { scope.launch { if (pager.currentPage + 1 < count) pager.animateScrollToPage(pager.currentPage + 1) } }
         onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); holder.release() }
     }
+    // 画中画：小窗只算「暂停」不算「停止」，画面接着播；把小窗关掉才会走到下面的 ON_STOP 停下
+    val activity = remember(context) { context.findActivity() }
+    val pip = Pip.active
+    DisposableEffect(activity) {
+        ui.pipSupported = activity != null && Pip.supported(context)
+        ui.enterPip = {
+            ui.more = false; ui.sub = null; ui.comments = false; ui.episodes = false
+            if (activity == null || !Pip.enter(activity, holder.aspect, holder.playing)) ui.flash("这台设备进不了画中画")
+        }
+        val receiver = Pip.listen(context.applicationContext) { holder.toggle() }
+        onDispose { ui.enterPip = {}; try { context.applicationContext.unregisterReceiver(receiver) } catch (_: Throwable) { } }
+    }
+    LaunchedEffect(pip, holder.playing, holder.aspect) { if (pip && activity != null) Pip.update(activity, holder.aspect, holder.playing) }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { holder.background(true) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { holder.background(false) }
 
@@ -406,6 +422,8 @@ fun PlayerPager(
     }
 
     when {
+        // 小窗：只留画面，菜单、选集、评论、触控板都不画
+        pip -> video(true)
         tabletop -> TwoPane(
             first = { video(true) },
             second = {
@@ -439,7 +457,7 @@ fun PlayerPager(
             if (ui.comments && item != null) CommentSheet(item, holder.vid) { ui.comments = false }
         }
     }
-    if (ui.more && item != null && !tabletop) MoreSheet(ui, item, onDetail = { ui.more = false; detail() })
+    if (ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.more = false; detail() })
 }
 
 /** 画面这一块：翻页的视频 + 叠在上面的菜单。console = 桌面姿态的上半屏，菜单都在下半屏的触控板上。 */
@@ -461,7 +479,7 @@ private fun VideoArea(
         AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onBack) }
         // 桌面姿态：暂停时左上角出剧名
         val current = holder.current
-        if (console && holder.userPaused && current != null) ConsoleTitle(current, holder)
+        if (console && !Pip.active && holder.userPaused && current != null) ConsoleTitle(current, holder)
         if (ui.seeking) SeekBadge(ui, Modifier.align(Alignment.Center))
         if (holder.boost) Text(
             if (holder.boostLocked) "2× 已锁定 · 上滑解锁" else "2× 快进中 · 下滑锁定",
@@ -525,7 +543,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
         }
         // 首帧出来之前垫封面，不闪黑
         if (!isCurrent || !holder.firstFrame) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
-        if (isCurrent && DanmakuPrefs.on) DanmakuLayer(holder, item, fullPane = console)
+        if (isCurrent && DanmakuPrefs.on && !Pip.active) DanmakuLayer(holder, item, fullPane = console)
         if (isCurrent) {
             val error = holder.error
             when {
@@ -537,7 +555,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
                     TextButton(onClick = { holder.retry() }) { Text("重试", color = GD.accent) }
                 }
                 holder.buffering -> CircularProgressIndicator(color = GD.text, strokeWidth = 2.dp, modifier = Modifier.size(36.dp))
-                holder.userPaused && holder.firstFrame -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = GD.onMedia2, modifier = Modifier.size(72.dp))
+                holder.userPaused && holder.firstFrame && !Pip.active -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = GD.onMedia2, modifier = Modifier.size(72.dp))
             }
         }
     }

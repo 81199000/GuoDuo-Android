@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
@@ -216,8 +217,8 @@ private fun MoreItem(icon: ImageVector, title: String, on: Boolean = false, modi
 }
 
 /**
- * 「更多」：第一行 点赞 / 评论 / 收藏，下面功能格 看全集 / 清晰度 / 倍速 / 铺满 / 沉浸式；
- * 清晰度、倍速点了在格子下方展开选项块，不整排平铺。
+ * 「更多」：第一行 点赞 / 评论 / 收藏，下面功能格 看全集 / 清晰度 / 倍速 / 弹幕 / 铺满 / 沉浸式 / 画中画；
+ * 清晰度、倍速、弹幕点了在格子下方展开选项块，不整排平铺。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -231,14 +232,26 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             Text("${item.title} · 第 ${item.number} 集", color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             SocialRow(ui)
-            Row(Modifier.fillMaxWidth()) {
-                val cell = Modifier.weight(1f)
-                MoreItem(Icons.Filled.FormatListNumbered, "看全集", modifier = cell, onClick = onDetail)
-                MoreItem(Icons.Filled.Hd, qualityLabel(ui), on = ui.sub == MoreSub.Quality, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Quality) null else MoreSub.Quality }
-                MoreItem(Icons.Filled.Speed, rateLabel(ui), on = ui.sub == MoreSub.Rate, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Rate) null else MoreSub.Rate }
-                MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = cell) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
-                MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = cell) { ui.fill(!ui.fill) }
-                MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = cell) { ui.sub = null; ui.toggleImmersive() }
+            // 功能格按宽度分列（每格 ≥70，4 到 7 列），放不下换行，同 iOS
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val cols = (maxWidth / 70.dp).toInt().coerceIn(4, 7)
+                val cells = buildList<@Composable (Modifier) -> Unit> {
+                    add { m -> MoreItem(Icons.Filled.FormatListNumbered, "看全集", modifier = m, onClick = onDetail) }
+                    add { m -> MoreItem(Icons.Filled.Hd, qualityLabel(ui), on = ui.sub == MoreSub.Quality, modifier = m) { ui.sub = if (ui.sub == MoreSub.Quality) null else MoreSub.Quality } }
+                    add { m -> MoreItem(Icons.Filled.Speed, rateLabel(ui), on = ui.sub == MoreSub.Rate, modifier = m) { ui.sub = if (ui.sub == MoreSub.Rate) null else MoreSub.Rate } }
+                    add { m -> MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = m) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku } }
+                    add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
+                    add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
+                    if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    cells.chunked(cols).forEach { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { it(Modifier.weight(1f)) }
+                            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                }
             }
             val sub = ui.sub
             AnimatedVisibility(sub != null) { if (sub != null) SubPanel(ui, sub) }
