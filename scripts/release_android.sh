@@ -13,9 +13,11 @@ git diff --quiet && git diff --cached --quiet || { echo "工作区有未提交�
 # 正式签名：GUODUO_SIGNING_ENV 指向一个 env 文件（LVGUO_KEYSTORE / LVGUO_STORE_PASSWORD / LVGUO_KEY_ALIAS / LVGUO_KEY_PASSWORD），不入库
 export GUODUO_SIGNING_ENV="${GUODUO_SIGNING_ENV:-$HOME/.config/oneduo/guoduo-android-signing.env}"
 [[ -f "$GUODUO_SIGNING_ENV" ]] || { echo "没配置正式签名（$GUODUO_SIGNING_ENV）"; exit 1; }
-export JAVA_HOME="${JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+# 固定用 Android Studio 自带的 JDK 21：环境里的 JAVA_HOME 可能是更新的 JDK，这个工程的 Gradle 认不出它的版本号，一上来就失败
+export JAVA_HOME="${GUODUO_JAVA_HOME:-/Applications/Android Studio.app/Contents/jbr/Contents/Home}"
+[[ -x "$JAVA_HOME/bin/java" ]] || { echo "找不到 JDK：$JAVA_HOME（可用 GUODUO_JAVA_HOME 指定 JDK 17–21）"; exit 1; }
 OUT="${TMPDIR:-/tmp}/guoduo-android-release"; rm -rf "$OUT"; mkdir -p "$OUT"
-./gradlew :app:assembleRelease -q --console=plain > "$OUT/build.log" 2>&1 || { echo "❌ 编译失败，见 $OUT/build.log"; exit 1; }
+./gradlew :app:assembleRelease -q --console=plain > "$OUT/build.log" 2>&1 || { echo "❌ 编译失败："; grep -v "^$" "$OUT/build.log" | head -12; exit 1; }
 APK="$ROOT/app/build/outputs/apk/release/app-release.apk"
 [[ -f "$APK" ]] || { echo "❌ 没出包：$APK"; exit 1; }
 SHA="$(git rev-parse --short HEAD)"
