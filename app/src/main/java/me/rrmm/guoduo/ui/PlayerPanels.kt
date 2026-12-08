@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material3.Switch
@@ -150,38 +151,48 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
     }
 }
 
-/** 弹幕选项：开关 + 密度 / 透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右；放不下就滚动 */
+/**
+ * 弹幕选项：开关 + 密度 / 透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右。
+ * 宽的地方（桌面姿态的触控板）排两列，矮面板里也能一眼看全；还放不下就滚动。
+ */
 @Composable
 private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp) {
     val on = DanmakuPrefs.on
-    Column(
-        modifier.fillMaxWidth().tile(false).heightIn(max = maxHeight).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("弹幕", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Switch(
-                checked = on, onCheckedChange = { DanmakuPrefs.on = it },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = GD.onMedia, checkedTrackColor = GD.toggleOn, checkedBorderColor = Color.Transparent,
-                    uncheckedThumbColor = GD.onMedia, uncheckedTrackColor = GD.surfaceHigh, uncheckedBorderColor = Color.Transparent,
-                ),
-                modifier = Modifier.semantics { contentDescription = if (on) "弹幕开关 开" else "弹幕开关 关" },
-            )
-        }
-        Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on) { DanmakuPrefs.density = it }
-            OptionRow("透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
-            OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on) { DanmakuPrefs.font = it }
-            OptionRow("显示行数", DanmakuPrefs.LINES, DanmakuPrefs.lines, on) { DanmakuPrefs.lines = it }
-            OptionRow("显示位置", DanmakuPrefs.PLACES, DanmakuPrefs.place, on) { DanmakuPrefs.place = it }
+    BoxWithConstraints(modifier.fillMaxWidth().tile(false).heightIn(max = maxHeight)) {
+        val wide = maxWidth >= 560.dp
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("弹幕", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                Switch(
+                    checked = on, onCheckedChange = { DanmakuPrefs.on = it },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = GD.onMedia, checkedTrackColor = GD.toggleOn, checkedBorderColor = Color.Transparent,
+                        uncheckedThumbColor = GD.onMedia, uncheckedTrackColor = GD.surfaceHigh, uncheckedBorderColor = Color.Transparent,
+                    ),
+                    modifier = Modifier.semantics { contentDescription = if (on) "弹幕开关 开" else "弹幕开关 关" },
+                )
+            }
+            Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val density: @Composable (Modifier) -> Unit = { OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on, it) { v -> DanmakuPrefs.density = v } }
+                val opacity: @Composable (Modifier) -> Unit = { OptionRow("透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on, it) { v -> DanmakuPrefs.opacity = v } }
+                val font: @Composable (Modifier) -> Unit = { OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on, it) { v -> DanmakuPrefs.font = v } }
+                val lines: @Composable (Modifier) -> Unit = { OptionRow("显示行数", DanmakuPrefs.LINES, DanmakuPrefs.lines, on, it) { v -> DanmakuPrefs.lines = v } }
+                val place: @Composable (Modifier) -> Unit = { OptionRow("显示位置", DanmakuPrefs.PLACES, DanmakuPrefs.place, on, it) { v -> DanmakuPrefs.place = v } }
+                if (wide) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { density(Modifier.weight(1f)); opacity(Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { font(Modifier.weight(1f)); lines(Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { place(Modifier.weight(1f)); Spacer(Modifier.weight(1f)) }
+                } else {
+                    density(Modifier); opacity(Modifier); font(Modifier); lines(Modifier); place(Modifier)
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun OptionRow(label: String, options: List<String>, selected: Int, enabled: Boolean, onPick: (Int) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+private fun OptionRow(label: String, options: List<String>, selected: Int, enabled: Boolean, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = GD.text2, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(54.dp))
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             options.forEachIndexed { i, name -> Option(name, i == selected) { if (enabled) onPick(i) } }

@@ -166,7 +166,7 @@ fun ConsolePane(
                 AnimatedVisibility(showButtons, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                     Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val sub = ui.sub
-                        if (sub != null) SubPanel(ui, sub, maxHeight = 176.dp)
+                        if (sub != null) SubPanel(ui, sub, maxHeight = 232.dp)
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {

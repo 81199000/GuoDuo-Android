@@ -2,6 +2,7 @@ package me.rrmm.guoduo.ui
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import android.graphics.drawable.Drawable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -63,7 +65,10 @@ object DanmakuPrefs {
     var place: Int get() = placeState.intValue; set(v) { placeState.intValue = v; save("dm_place", v) }
 }
 
-private class Flying(val text: String, val width: Float, val lane: Int, val born: Double, val speed: Float, val screen: Float) {
+/** 一段文字，或者一个表情图 */
+private class Seg(val text: String?, val icon: Drawable?, val width: Float)
+
+private class Flying(val segs: List<Seg>, val width: Float, val lane: Int, val born: Double, val speed: Float, val screen: Float) {
     /** 位置只跟视频时间走：暂停自然停住，倍速跟着快 */
     fun x(t: Double): Float = screen - ((t - born) * speed).toFloat()
 }
@@ -84,7 +89,29 @@ private class DanmakuEngine {
         cursor = queue.indexOfFirst { it.offsetMs / 1000.0 >= t - 0.5 }.let { if (it < 0) queue.size else it }
     }
 
-    fun step(t: Double, screen: Float, lanes: Int, perSecond: Int, paint: Paint, gap: Float) {
+    /** 拆成文字段和表情图：最多 36 个字（一个表情算一个字），超了截断加省略号；不认识的记号照原样当文字 */
+    private fun segments(raw: String, paint: Paint, emojiSize: Float, pad: Float, icon: (String) -> Drawable?): List<Seg> {
+        val out = ArrayList<Seg>()
+        var budget = 36
+        var cursor = 0
+        fun text(part: String) {
+            if (part.isEmpty() || budget <= 0) return
+            val shown = if (part.length > budget) part.take((budget - 1).coerceAtLeast(1)) + "…" else part
+            budget -= part.length
+            out.add(Seg(shown, null, paint.measureText(shown)))
+        }
+        for (m in Emoji.TOKEN.findAll(raw)) {
+            if (budget <= 0) break
+            text(raw.substring(cursor, m.range.first)); cursor = m.range.last + 1
+            if (budget <= 0) break
+            val d = icon(m.value)
+            if (d != null) { out.add(Seg(null, d, emojiSize + pad * 2)); budget -= 1 } else text(m.value)
+        }
+        if (budget > 0 && cursor < raw.length) text(raw.substring(cursor))
+        return out
+    }
+
+    fun step(t: Double, screen: Float, lanes: Int, perSecond: Int, paint: Paint, gap: Float, emojiSize: Float, pad: Float, icon: (String) -> Drawable?) {
         // 拖了进度（往回，或者一下跳出去好几秒）：清屏，从新位置接着发
         if (lastT < 0 || t < lastT - 1.0 || t > lastT + 3.0) reset(t)
         lastT = t
@@ -99,13 +126,14 @@ private class DanmakuEngine {
             val last = lastShown[key]
             if (key.isEmpty() || (last != null && offset - last < 10.0)) { cursor++; continue }
             if (spawnedAt.size >= perSecond) break                  // 这一秒满了，下一帧再看
-            val text = if (d.text.length > 36) d.text.take(35) + "…" else d.text
-            val width = paint.measureText(text)
+            val segs = segments(d.text, paint, emojiSize, pad, icon)
+            val width = segs.sumOf { it.width.toDouble() }.toFloat()
+            if (width <= 0f) { cursor++; continue }
             // 短的偏慢、长的偏快：过屏 8.5 秒到 6 秒
             val travel = 8.5f - 2.5f * (width / maxOf(screen * 0.6f, 1f)).coerceIn(0f, 1f)
             val speed = (screen + width) / travel
             val lane = freeLane(t, speed, screen, lanes, gap) ?: break   // 轨道都满：下一帧再试
-            flying.add(Flying(text, width, lane, t, speed, screen))
+            flying.add(Flying(segs, width, lane, t, speed, screen))
             lastShown[key] = offset; spawnedAt.add(t); cursor++
         }
     }
@@ -152,6 +180,11 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
     LaunchedEffect(running) { if (running) while (true) withFrameNanos { frame = it } }
 
     val density = LocalDensity.current
+    val context = LocalContext.current
+    val icons = remember { HashMap<String, Drawable?>() }
+    val icon: (String) -> Drawable? = { token ->
+        icons.getOrPut(token) { Emoji.IDS[token]?.let { id -> androidx.core.content.ContextCompat.getDrawable(context, id)?.mutate() } }
+    }
     val topInset = WindowInsets.statusBars.getTop(density).toFloat()
     val fontSize = DanmakuPrefs.FONT_SIZES[DanmakuPrefs.font]
     val paint = remember(fontSize, density) {
@@ -174,9 +207,26 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         val lanes = if (limit > 0) minOf(areaLanes, limit) else areaLanes
         val free = (area - top - lanes * laneH).coerceAtLeast(0f)
         val blockTop = top + when (place) { 1 -> free / 2f; 2 -> free; else -> 0f }
-        engine.step(t, size.width, lanes, DanmakuPrefs.PER_SECOND[DanmakuPrefs.density], paint, 24.dp.toPx())
+        val emojiSize = paint.textSize * 1.15f
+        val pad = 2.dp.toPx()
+        engine.step(t, size.width, lanes, DanmakuPrefs.PER_SECOND[DanmakuPrefs.density], paint, 24.dp.toPx(), emojiSize, pad, icon)
         val fm = paint.fontMetrics
         val base = (laneH - (fm.descent - fm.ascent)) / 2f - fm.ascent
-        drawIntoCanvas { c -> for (f in engine.flying) c.nativeCanvas.drawText(f.text, f.x(t), blockTop + f.lane * laneH + base, paint) }
+        drawIntoCanvas { c ->
+            val canvas = c.nativeCanvas
+            for (f in engine.flying) {
+                var x = f.x(t)
+                val y = blockTop + f.lane * laneH
+                for (seg in f.segs) {
+                    val d = seg.icon
+                    if (d == null) canvas.drawText(seg.text ?: "", x, y + base, paint)
+                    else {
+                        val left = (x + pad).toInt(); val top = (y + (laneH - emojiSize) / 2f).toInt(); val side = emojiSize.toInt()
+                        d.setBounds(left, top, left + side, top + side); d.draw(canvas)
+                    }
+                    x += seg.width
+                }
+            }
+        }
     }
 }
