@@ -20,8 +20,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // -Pgd.versionCode=N 只给验更新流程用：出一个版本号更低的包，装上后看它能不能自己更新上来
-        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 3
-        versionName = "0.1.2"
+        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 4
+        versionName = "0.1.3"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures {
