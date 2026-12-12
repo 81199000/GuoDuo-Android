@@ -58,6 +58,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -88,6 +91,8 @@ fun ConsolePane(
     val showButtons = !ui.clean || holder.userPaused
     LaunchedEffect(showButtons) { if (!showButtons) ui.sub = null }
     LaunchedEffect(adjust) { if (adjust != null) { delay(900); adjust = null } }
+    // 下面常驻按钮那一摞的高度：弹幕画在触控板上时要让开
+    var buttonsHeight by remember { mutableIntStateOf(0) }
 
     fun brightness(): Float {
         val window = (context as? Activity)?.window ?: return 0.5f
@@ -146,6 +151,12 @@ fun ConsolePane(
                 },
             ),
         )
+        // 弹幕选了「触控板」：铺满折痕以下的空白，不压常驻按钮；锁定 / 拖进度时不画（同 iOS）
+        val playing = holder.current ?: item
+        if (DanmakuPrefs.on && DanmakuPrefs.inConsole && !locked && !ui.seeking && playing != null) {
+            val bottom = with(LocalDensity.current) { if (showButtons) buttonsHeight.toDp() else 0.dp }
+            DanmakuLayer(holder, playing, fullPane = true, console = true, modifier = Modifier.padding(bottom = bottom))
+        }
         when {
             locked -> Row(
                 Modifier.align(Alignment.Center).background(GD.tileOff, CircleShape).clickable { locked = false; ui.flash("已解锁") }.padding(horizontal = 22.dp, vertical = 12.dp),
@@ -166,9 +177,10 @@ fun ConsolePane(
                     HintCard(listOf("触控板", "双指上 / 下滑：下一集 / 上一集", "双指左滑：详情　双指右滑：返回", "双指双击：铺满 / 完整画面", "单指左边上下滑：亮度　右边：音量", "单击暂停 / 继续　双击点赞　长按 2×"))
                 }
                 AnimatedVisibility(showButtons, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
-                    Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.fillMaxWidth().onSizeChanged { buttonsHeight = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         val sub = ui.sub
-                        if (sub != null) SubPanel(ui, sub, maxHeight = 232.dp)
+                        // 面板只拿剩下的高度（大字号 / 矮下半屏时按钮排和进度条先保住），放不下就在面板里滚动
+                        if (sub != null) SubPanel(ui, sub, Modifier.weight(1f, fill = false), maxHeight = 232.dp, console = true)
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {

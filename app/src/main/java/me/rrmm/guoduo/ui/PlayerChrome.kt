@@ -95,8 +95,8 @@ fun PlayerChrome(ui: PlayerUi, onBack: () -> Unit) {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(Rail.itemSpacing),
             ) {
-                RailItem(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (ui.liked) "已点赞" else "点赞", tint = if (ui.liked) GD.accent else GD.onMedia) { ui.toggleLike() }
-                RailItem(Icons.Outlined.Sms, "评论") { ui.comments = true }
+                RailItem(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (ui.liked) "已点赞" else "点赞", tint = if (ui.liked) GD.accent else GD.onMedia, text = ui.likeCount?.let { ui.likeLabel }) { ui.toggleLike() }
+                RailItem(Icons.Outlined.Sms, "评论", text = ui.commentCount?.takeIf { it > 0 }?.let { ui.commentLabel }) { ui.comments = true }
                 RailItem(if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (ui.favorite) "已收藏" else "收藏", tint = if (ui.favorite) GD.warning else GD.onMedia) { ui.toggleFavorite() }
                 RailItem(Icons.Filled.CloseFullscreen, "沉浸式", text = "沉浸式", glyph = Rail.glyph * 0.72f) { ui.toggleImmersive() }
             }

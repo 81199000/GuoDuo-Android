@@ -222,6 +222,12 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var heart by mutableStateOf(false); private set
     var liked by mutableStateOf(false)
     var favorite by mutableStateOf(false)
+    /** 官方点赞数 / 评论数（App 详情接口）；null = 没拿到，按钮只写字 */
+    var likeCount by mutableStateOf<Long?>(null)
+    var commentCount by mutableStateOf<Long?>(null)
+    /** 点赞键上的数：官方数 + 自己这一下（同 iOS；点赞只记本机，官方数里没有自己） */
+    val likeLabel: String get() = likeCount?.let { countText(it + if (liked) 1 else 0) } ?: if (liked) "已点赞" else "点赞"
+    val commentLabel: String get() = commentCount?.takeIf { it > 0 }?.let { countText(it) } ?: "评论"
     var hint by mutableStateOf(false)
     /** 这台机器能不能画中画；进小窗的动作由播放页接上（要拿 Activity） */
     var pipSupported by mutableStateOf(false)
@@ -442,6 +448,9 @@ fun PlayerPager(
         ui.comments = false; ui.sub = null
         ui.favorite = try { current?.let { Api.isFavorite(it.seriesId) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
         ui.liked = try { current?.let { Api.isLiked(it) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
+        ui.likeCount = null; ui.commentCount = null
+        val stats = try { current?.let { Api.episodeStats(it) } } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        ui.likeCount = stats?.first; ui.commentCount = stats?.second
     }
 
     // 沉浸式：播 5 秒藏菜单；面板开着、拖进度时不计时
@@ -616,7 +625,8 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
         }
         // 首帧出来之前垫封面，不闪黑
         if (!isCurrent || !holder.firstFrame) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
-        if (isCurrent && DanmakuPrefs.on && !Pip.active) DanmakuLayer(holder, item, fullPane = console)
+        // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
+        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console)
         if (isCurrent) {
             val error = holder.error
             when {

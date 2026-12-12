@@ -118,8 +118,8 @@ fun WideButton(icon: ImageVector, title: String, modifier: Modifier = Modifier, 
 @Composable
 fun SocialRow(ui: PlayerUi, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WideButton(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (ui.liked) "已点赞" else "点赞", Modifier.weight(1f), if (ui.liked) GD.accent else GD.text) { ui.toggleLike() }
-        WideButton(Icons.Outlined.Sms, "评论", Modifier.weight(1f)) { ui.more = false; ui.comments = true }
+        WideButton(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, ui.likeLabel, Modifier.weight(1f), if (ui.liked) GD.accent else GD.text) { ui.toggleLike() }
+        WideButton(Icons.Outlined.Sms, ui.commentLabel, Modifier.weight(1f)) { ui.more = false; ui.comments = true }
         WideButton(if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (ui.favorite) "已收藏" else "收藏", Modifier.weight(1f), if (ui.favorite) GD.warning else GD.text) { ui.toggleFavorite() }
     }
 }
@@ -135,8 +135,8 @@ private fun Option(text: String, on: Boolean, onClick: () -> Unit) {
 
 /** 清晰度 / 倍速点开后展开的选项块 */
 @Composable
-fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified) {
-    if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight); return }
+fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified, console: Boolean = false) {
+    if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight, console); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -155,13 +155,14 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
 
 /**
  * 弹幕选项：开关 + 密度 / 透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右。
- * 宽的地方（桌面姿态的触控板）排两列，矮面板里也能一眼看全；还放不下就滚动。
+ * 每一行的各档平分这一行的宽度，面板再窄也不会伸出屏幕；够宽（每列放得下 5 档）才排两列，矮面板里也能一眼看全；还放不下就竖着滚。
+ * console = 桌面姿态的触控板：多一行「位置 影片区 / 触控板」（同 iOS）。
  */
 @Composable
-private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp) {
+private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp, console: Boolean) {
     val on = DanmakuPrefs.on
     BoxWithConstraints(modifier.fillMaxWidth().tile(false).heightIn(max = maxHeight)) {
-        val wide = maxWidth >= 560.dp
+        val wide = maxWidth >= 640.dp
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("弹幕", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
@@ -175,6 +176,7 @@ private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp) {
                 )
             }
             Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (console) OptionRow("位置", DanmakuPrefs.AREAS, if (DanmakuPrefs.inConsole) 1 else 0, on, Modifier.semantics { contentDescription = "弹幕位置" }) { v -> DanmakuPrefs.inConsole = v == 1 }
                 val density: @Composable (Modifier) -> Unit = { OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on, it) { v -> DanmakuPrefs.density = v } }
                 val opacity: @Composable (Modifier) -> Unit = { OptionRow("透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on, it) { v -> DanmakuPrefs.opacity = v } }
                 val font: @Composable (Modifier) -> Unit = { OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on, it) { v -> DanmakuPrefs.font = v } }
@@ -196,9 +198,18 @@ private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp) {
 private fun OptionRow(label: String, options: List<String>, selected: Int, enabled: Boolean, modifier: Modifier = Modifier, onPick: (Int) -> Unit) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text(label, color = GD.text2, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(54.dp))
-        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            options.forEachIndexed { i, name -> Option(name, i == selected) { if (enabled) onPick(i) } }
+        // 各档均分剩下的宽度：以前是横滑，半折叠的窄列里最后几档被挤出屏幕右边
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            options.forEachIndexed { i, name -> Pill(name, i == selected, Modifier.weight(1f)) { if (enabled) onPick(i) } }
         }
+    }
+}
+
+/** 弹幕选项的一档：宽度由外面分，字居中 */
+@Composable
+private fun Pill(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    Box(modifier.height(34.dp).tile(on, 17.dp).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        Text(text, color = if (on) GD.tileOnText else GD.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
     }
 }
 
@@ -269,7 +280,11 @@ fun EpisodePane(item: PlayItem, series: Boolean, items: List<PlayItem>, onClose:
     val total = if (series) items.size else item.total
     val state = rememberLazyGridState()
     LaunchedEffect(item.key) { if (item.index in 0 until total) state.scrollToItem(item.index) }
-    Column(Modifier.fillMaxSize().background(GD.surface).then(if (onClose == null) Modifier.statusBarsPadding() else Modifier).navigationBarsPadding()) {
+    Column(
+        Modifier.fillMaxSize().background(GD.surface)
+            .then(if (onClose == null) Modifier.statusBarsPadding() else Modifier.twoFingerSwipeClose(rightOnly = true, onClose = onClose))
+            .navigationBarsPadding(),
+    ) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = if (onClose != null) 4.dp else 18.dp, top = if (onClose != null) 6.dp else 20.dp, bottom = if (onClose != null) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(item.title, color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("共 $total 集", color = GD.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
@@ -295,8 +310,11 @@ fun EpisodePane(item: PlayItem, series: Boolean, items: List<PlayItem>, onClose:
 
 // MARK: 评论
 
-/** 自带滚动的区域上接双指横滑（左右都算）= 收起；不吞单指滚动。 */
-fun Modifier.twoFingerSwipeClose(onClose: () -> Unit): Modifier = pointerInput(Unit) {
+/**
+ * 自带滚动的区域上接双指横滑 = 收起 / 返回；不吞单指滚动。
+ * rightOnly：只认双指右滑（详情页、选集这种「双指左滑进来」的页面，右滑回到视频，同触控板「双指右滑：返回」）。
+ */
+fun Modifier.twoFingerSwipeClose(rightOnly: Boolean = false, onClose: () -> Unit): Modifier = pointerInput(rightOnly) {
     val min = 56.dp.toPx()
     awaitEachGesture {
         awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -310,7 +328,7 @@ fun Modifier.twoFingerSwipeClose(onClose: () -> Unit): Modifier = pointerInput(U
                 val c = Offset(pressed.map { it.position.x }.average().toFloat(), pressed.map { it.position.y }.average().toFloat())
                 val from = start ?: c.also { start = it }
                 val d = c - from
-                if (!fired && abs(d.x) >= min && abs(d.x) > abs(d.y) * 1.3f) { fired = true; onClose() }
+                if (!fired && abs(d.x) >= min && abs(d.x) > abs(d.y) * 1.3f && (!rightOnly || d.x > 0)) { fired = true; onClose() }
                 pressed.forEach { it.consume() }
             }
         }

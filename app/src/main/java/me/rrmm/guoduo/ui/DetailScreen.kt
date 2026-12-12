@@ -98,7 +98,8 @@ fun DetailScreen(ref: SeriesRef) {
         }
     }
 
-    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
+    // 播放页双指左滑进来的，双指右滑回去（整页都认，选集网格的单指滚动不受影响）
+    Column(Modifier.fillMaxSize().background(GD.bg).twoFingerSwipeClose(rightOnly = true) { nav.back() }.statusBarsPadding().navigationBarsPadding()) {
         IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
         when {
             loaded == null && error != null -> ErrorBox(error ?: "") { attempt++ }

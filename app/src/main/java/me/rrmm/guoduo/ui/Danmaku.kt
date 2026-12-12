@@ -63,6 +63,14 @@ object DanmakuPrefs {
     var lines: Int get() = linesState.intValue; set(v) { linesState.intValue = v; save("dm_lines", v) }
     private val placeState = int("dm_place", 0, 2)
     var place: Int get() = placeState.intValue; set(v) { placeState.intValue = v; save("dm_place", v) }
+    /** 桌面姿态弹幕放哪：false = 影片区（上半屏），true = 触控板（下半屏）。同 iOS hg.danmaku.inConsole */
+    val AREAS = listOf("影片区", "触控板")
+    private val inConsoleState = mutableStateOf(App.prefs().getBoolean("dm_in_console", false))
+    var inConsole: Boolean
+        get() = inConsoleState.value
+        set(v) { inConsoleState.value = v; App.prefs().edit().putBoolean("dm_in_console", v).apply() }
+    /** 整块下半屏能放的更多：简约 3 / 正常 5 / 密集 8 条（同 iOS HGConsoleDanmaku） */
+    val CONSOLE_LANES = intArrayOf(3, 5, 8)
 }
 
 /** 一段文字，或者一个表情图 */
@@ -163,7 +171,7 @@ private class DanmakuEngine {
  * 选了「中部 / 底部」在上 88% 里排；桌面姿态（fullPane）整块上半屏都能排。沉浸式只藏菜单，弹幕照常。
  */
 @Composable
-fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier) {
+fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false) {
     val engine = remember(item.key) { DanmakuEngine() }
     var count by remember(item.key) { mutableIntStateOf(0) }
     val vid = holder.vid
@@ -199,10 +207,12 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         if (frame < 0) return@Canvas
         val t = holder.player.currentPosition / 1000.0
         val laneH = (fontSize + 15).dp.toPx()
-        val top = if (fullPane) maxOf(6.dp.toPx(), topInset * 0.5f) else topInset + 64.dp.toPx()
+        // console = 画在下半屏触控板上：从折痕下 8dp 起铺满（下面的常驻按钮由调用方让开）
+        val top = when { console -> 8.dp.toPx(); fullPane -> maxOf(6.dp.toPx(), topInset * 0.5f); else -> topInset + 64.dp.toPx() }
         val place = DanmakuPrefs.place
-        val area = if (fullPane || place != 0) size.height * 0.88f else size.height / 3f
-        val areaLanes = minOf(DanmakuPrefs.MAX_LANES[DanmakuPrefs.density], ((area - top) / laneH).toInt().coerceAtLeast(0))
+        val area = when { console -> size.height; fullPane || place != 0 -> size.height * 0.88f; else -> size.height / 3f }
+        val cap = if (console) DanmakuPrefs.CONSOLE_LANES[DanmakuPrefs.density] else DanmakuPrefs.MAX_LANES[DanmakuPrefs.density]
+        val areaLanes = minOf(cap, ((area - top) / laneH).toInt().coerceAtLeast(0))
         val limit = DanmakuPrefs.lines
         val lanes = if (limit > 0) minOf(areaLanes, limit) else areaLanes
         val free = (area - top - lanes * laneH).coerceAtLeast(0f)
