@@ -33,6 +33,14 @@
 - `app/src/main/jniLibs/`：播放核心 `liblvguo_core.so`
 - `core/`、`scripts/build_core.sh`：播放核心的上游提交号、本地补丁和编译脚本
 
+## 免责声明
+
+> 本声明说明项目意图与边界，**不构成法律意见，也不能免除法律责任**。
+
+果多是非官方客户端，与红果短剧 / 字节跳动、西饭、河马及任何内容方**没有任何隶属、合作或授权关系**，不存储、不提供任何视频内容，片源均来自各平台接口。接口未公开，随时可能失效。仅供个人学习研究使用，请勿用于商业用途或传播，所有商标归各自权利人所有。
+
+安装包只在 [dl.oneduo.app](https://dl.oneduo.app/guoduo/android/latest.json) 和本仓库发布，App 内「检查更新」会校验 SHA-256；其它渠道转发的安装包请自行判断风险。
+
 ## 许可
 
 GPL-3.0，见 [LICENSE](LICENSE)。他人代码的来源和许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
