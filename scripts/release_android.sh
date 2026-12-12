@@ -3,7 +3,7 @@
 #   先在 app/build.gradle.kts 升 versionCode / versionName 并提交，再跑：
 #   scripts/release_android.sh "· 更新内容一
 # · 更新内容二"
-# 只传 dl.oneduo.app，不推 GitHub / Gitee。
+# 安装包传 dl.oneduo.app；代码推 GitHub origin 并打 v<版本> tag（推失败不影响已发出的包，补推即可）。
 set -euo pipefail
 NOTES="${1:-}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,3 +26,9 @@ python3 "${ONEDUO_RELEASE_DIR:-$HOME/Projects/oneduo-release}/privacy_check.py" 
 python3 "$ROOT/scripts/sync_android_r2.py" "$APK" --source "$OUT/src.tar.gz" --notes "$NOTES"
 mkdir -p "$ROOT/out" && cp "$APK" "$ROOT/out/guoduo-android-$SHA.apk"
 echo "本机留档 out/guoduo-android-$SHA.apk（提交 ${SHA}）"
+# 代码同步到 GitHub（origin），tag = v<versionName>，指向这次出包的提交
+VER="$(sed -nE 's/^ *versionName = "([^"]+)".*/\1/p' app/build.gradle.kts | head -1)"
+if git remote get-url origin >/dev/null 2>&1; then
+  git rev-parse -q --verify "refs/tags/v$VER" >/dev/null || git tag -a "v$VER" -m "GuoDuo Android $VER" HEAD
+  git push origin HEAD:main "v$VER" && echo "✅ 已推送 main + v$VER 到 $(git remote get-url origin)" || echo "⚠️ 推送失败，包已发出；稍后手动 git push origin main v$VER"
+fi
