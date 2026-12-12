@@ -176,6 +176,8 @@ public final class Repo {
                 e.title = eo.optString("title");
                 e.vid = eo.optString("vid");
                 e.durationSec = eo.optInt("duration");
+                e.likes = eo.has("likes") ? eo.optLong("likes", -1) : -1;
+                e.comments = eo.has("comments") ? eo.optLong("comments", -1) : -1;
                 e.cover = eo.optString("cover");
                 if (!e.vid.isEmpty()) d.episodes.add(e);
             }

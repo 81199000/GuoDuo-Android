@@ -90,6 +90,13 @@ object Api {
 
     suspend fun detail(id: String): Repo.Detail = io { Repo.detail(id) }
 
+    /** 这一集的官方点赞数 / 评论数（详情接口带的，有内存缓存）；拿不到的是 null */
+    suspend fun episodeStats(item: PlayItem): Pair<Long?, Long?> = io {
+        val eps = Repo.detail(item.seriesId).episodes
+        val e = eps.firstOrNull { !item.vid.isNullOrEmpty() && it.vid == item.vid } ?: eps.getOrNull(item.index)
+        Pair(e?.likes?.takeIf { it >= 0 }, e?.comments?.takeIf { it >= 0 })
+    }
+
     suspend fun suggest(query: String): List<String> = io { OnlineSearch.suggest(query) }
 
     suspend fun search(query: String, page: Int): OnlineSearch.Page = io { OnlineSearch.page(query, page) }
