@@ -7,6 +7,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import me.rrmm.guoduo.ui.AppRoot
 import me.rrmm.guoduo.ui.GuoDuoTheme
 import me.rrmm.guoduo.ui.Pip
@@ -21,6 +23,8 @@ class MainActivity : ComponentActivity() {
         )
         setContent { GuoDuoTheme { AppRoot(this) } }
         Updater.cleanup(this)
+        // 同 iOS：打开 App 时拉一次反馈进度，有新回复「我的」页会提示
+        lifecycleScope.launch { me.rrmm.guoduo.data.Feedback.refresh() }
     }
 
     override fun onResume() {

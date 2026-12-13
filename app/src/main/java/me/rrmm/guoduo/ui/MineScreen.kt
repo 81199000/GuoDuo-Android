@@ -156,6 +156,8 @@ fun MineScreen() {
                         Quick("追剧", "${favorites.size} 部") { shelf = Shelf.Favorites; managing = false }
                         Quick("储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.settings() }
                         Quick("设置", "播放 / 缓存 / 关于") { nav.settings() }
+                        val unread = me.rrmm.guoduo.data.Feedback.unreadCount
+                        Quick("反馈", if (unread > 0) "$unread 条新进度" else "Bug / 建议") { if (unread > 0) nav.myFeedback() else nav.feedback() }
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Shelf.entries.forEach { t ->

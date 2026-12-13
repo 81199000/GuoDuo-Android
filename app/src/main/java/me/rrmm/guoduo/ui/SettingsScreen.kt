@@ -39,6 +39,8 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Feedback
+import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Storage
@@ -86,7 +88,7 @@ private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to
 
 /**
  * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
- * 只放安卓版真有的功能；外观、听书、反馈这几组等对应功能做了再加。
+ * 只放安卓版真有的功能；外观这组等对应功能做了再加。
  */
 @Composable
 fun SettingsScreen() {
@@ -191,6 +193,16 @@ fun SettingsScreen() {
                     }
                     if (loggedIn) Group("账号", footer = "退出后观看记录和收藏仍保留在这台设备，云端的不受影响。") {
                         SettingRow(Icons.AutoMirrored.Filled.Logout, GD.settingRed, "退出登录", Session.profile().name.ifEmpty { null }, onClick = { confirmLogout = true }) { Chevron() }
+                    }
+                    Group("反馈") {
+                        SettingRow(Icons.Filled.Feedback, GD.settingBlue, "问题反馈", "遇到 Bug 或有建议，告诉我们", onClick = { nav.feedback() }) { Chevron() }
+                        Divider()
+                        SettingRow(Icons.Filled.Inbox, GD.settingBlue, "我的反馈", "查看处理进度和开发者回复", onClick = { nav.myFeedback() }) {
+                            val unread = me.rrmm.guoduo.data.Feedback.unreadCount
+                            if (unread > 0) Text("$unread", color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).padding(horizontal = 7.dp, vertical = 1.dp))
+                            Chevron()
+                        }
                     }
                     Group("存储") {
                         SettingRow(Icons.Filled.Storage, GD.settingGreen, "清理缓存", "封面缓存，清了不影响观看记录", onClick = { confirmClear = true }) {
