@@ -301,7 +301,8 @@ fun HomeScreen() {
         val w = maxWidth - insets.end
         val screenH = maxHeight
         val wide = w >= 600.dp
-        val posterW = if (wide) 132.dp else 110.dp
+        // 直板机竖屏一屏露 2 张半（左边距 16、间距 8）；宽屏照旧
+        val posterW = if (wide) 132.dp else ((w - 16.dp) / 2.5f - 8.dp).coerceAtLeast(110.dp)
         val heroW = if (wide) w - 32.dp else (w - 32.dp).coerceAtMost(520.dp)
         // 大海报主色从顶上铺下来，往下渐变成底色；滚走后淡掉
         val shade by animateColorAsState(tint ?: GD.bg, tween(400), label = "tint")
