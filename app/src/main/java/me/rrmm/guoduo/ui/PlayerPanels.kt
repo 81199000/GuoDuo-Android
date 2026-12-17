@@ -1,6 +1,7 @@
 package me.rrmm.guoduo.ui
 
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.material.icons.filled.Subtitles
@@ -255,6 +256,7 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
                     add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
                     add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
                     add { m -> MoreItem(Icons.Filled.Tv, "投到电视", modifier = m) { ui.openCast() } }
+                    add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
                     if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {

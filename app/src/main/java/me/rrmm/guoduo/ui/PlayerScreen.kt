@@ -13,6 +13,11 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -115,11 +120,11 @@ fun SeriesPlayerScreen(route: Route.Player) {
             )
             error != null -> {
                 ErrorBox(error ?: "") { attempt++ }
-                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp)) { nav.back() }
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().then(SideSafe).padding(12.dp)) { nav.back() }
             }
             else -> {
                 Loading()
-                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp)) { nav.back() }
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().then(SideSafe).padding(12.dp)) { nav.back() }
             }
         }
     }
@@ -180,7 +185,7 @@ fun FeedScreen(onBack: () -> Unit) {
             )
             FeedModel.error != null -> {
                 ErrorBox(FeedModel.error ?: "") { scope.launch { FeedModel.more() } }
-                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().padding(12.dp), onClick = onBack)
+                GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().then(SideSafe).padding(12.dp), onClick = onBack)
             }
             else -> Loading()
         }
@@ -234,6 +239,17 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var enterPip: () -> Unit = {}
     /** 「投到电视」面板开着 */
     var cast by mutableStateOf(false)
+    /** 「更多 → 横屏」：手机开了方向锁也能横过来看（同 iOS）；离开播放页还给系统 */
+    var landscape by mutableStateOf(false); private set
+    var activity: android.app.Activity? = null
+
+    fun landscape(on: Boolean, say: Boolean = true) {
+        val a = activity ?: return
+        landscape = on
+        a.requestedOrientation = if (on) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (say) flash(if (on) "已横屏" else "已恢复竖屏")
+    }
 
     /** 只绑过一台就直接投；没绑过或者不止一台，打开面板选 */
     fun openCast() {
@@ -388,12 +404,13 @@ fun PlayerPager(
                 } else pager.animateScrollToPage(next)
             }
         }
-        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release() }
+        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release(); ui.landscape(false, say = false) }
     }
     // 画中画：小窗只算「暂停」不算「停止」，画面接着播；把小窗关掉才会走到下面的 ON_STOP 停下
     val activity = remember(context) { context.findActivity() }
     val pip = Pip.active
     DisposableEffect(activity) {
+        ui.activity = activity
         ui.pipSupported = activity != null && Pip.supported(context)
         ui.enterPip = {
             ui.more = false; ui.sub = null; ui.comments = false; ui.episodes = false
@@ -501,7 +518,8 @@ fun PlayerPager(
     when {
         // 小窗：只留画面，菜单、选集、评论、触控板都不画
         pip -> video(true)
-        tabletop -> TwoPane(
+        // 半折叠两半各放各的：整块照旧让开挖孔
+        tabletop -> TwoPane(modifier = SideSafe,
             first = { video(true) },
             second = {
                 when {
@@ -519,6 +537,7 @@ fun PlayerPager(
             },
         )
         book -> TwoPane(
+            modifier = SideSafe,
             first = { video(false) },
             second = {
                 if (ui.comments) commentsPane()
@@ -527,7 +546,7 @@ fun PlayerPager(
         )
         sidePane -> Row(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxHeight()) { video(false) }
-            if (ui.comments) Box(Modifier.width(min(380.dp, posture.width * 0.42f)).fillMaxHeight()) { commentsPane() }
+            if (ui.comments) Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End)).width(min(380.dp, posture.width * 0.42f)).fillMaxHeight()) { commentsPane() }
         }
         // 窄屏同 iOS：评论从底下弹出来盖住下面 62%，画面不动
         else -> {
@@ -552,10 +571,10 @@ private fun VideoArea(
             val item = items[page]
             Box(Modifier.fillMaxSize()) {
                 VideoPage(item, ui, console, onBack, onDetail)
-                AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) }
+                AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) }
             }
         }
-        AnimatedVisibility(chrome, enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onBack) }
+        AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onBack) }
         // 桌面姿态：暂停时左上角出剧名
         val current = holder.current
         if (console && !Pip.active && holder.userPaused && current != null) ConsoleTitle(current, holder)
@@ -643,3 +662,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
         }
     }
 }
+
+/** 播放页画面铺到挖孔底下，按钮、剧名、返回键这些要点的东西让开左右的挖孔和三键导航 */
+val SideSafe: Modifier
+    @Composable get() = Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
