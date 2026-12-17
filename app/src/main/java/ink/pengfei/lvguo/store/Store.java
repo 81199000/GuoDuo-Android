@@ -385,11 +385,8 @@ public final class Store {
     public static synchronized void remove(String key, String seriesId) {
         boolean favorite = "fav".equals(key);
         if (favorite && ink.pengfei.lvguo.net.Session.loggedIn()) favoriteIntent(seriesId, false);
-        if ("history".equals(key) && sync != null && ink.pengfei.lvguo.net.Session.loggedIn() && isIn(key, seriesId)) {
-            Item entry = watched(seriesId);
-            if (entry != null) sync.historyDeleted(java.util.Collections.singletonList(entry));
-            return;
-        }
+        // 历史先在本机删掉再通知云端：删除后 watched() 就查不到了，先取出这一条
+        Item historyEntry = "history".equals(key) ? watched(seriesId) : null;
         JSONArray a = arr(key);
         boolean removed = false;
         for (int i = a.length() - 1; i >= 0; i--) {
@@ -400,10 +397,8 @@ public final class Store {
         Sync hook = sync;
         if (hook != null && removed) {
             if ("fav".equals(key)) hook.favorite(seriesId, false);
-            else if ("history".equals(key)) {
-                Item entry = watched(seriesId);
-                if (entry != null) hook.historyDeleted(java.util.Collections.singletonList(entry));
-            }
+            else if ("history".equals(key) && historyEntry != null)
+                hook.historyDeleted(java.util.Collections.singletonList(historyEntry));
         }
     }
 
