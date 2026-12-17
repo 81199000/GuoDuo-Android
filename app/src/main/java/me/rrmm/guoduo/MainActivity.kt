@@ -12,9 +12,12 @@ import kotlinx.coroutines.launch
 import me.rrmm.guoduo.ui.AppRoot
 import me.rrmm.guoduo.ui.GuoDuoTheme
 import me.rrmm.guoduo.ui.Pip
+import ink.pengfei.lvguo.core.CoreUpdateManager
 import me.rrmm.guoduo.update.Updater
 
 class MainActivity : ComponentActivity() {
+    private companion object { var lastCoreCheck = 0L }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -30,6 +33,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         Updater.onResume(this)
+        // 播放核心热更新：回前台时（最多每小时一次）查自家下载站的核心清单，有新核心就后台下好，下次启动生效
+        val now = System.currentTimeMillis()
+        if (now - lastCoreCheck > 3_600_000L) {
+            lastCoreCheck = now
+            CoreUpdateManager.onHomeResume(this)
+        }
     }
 
     override fun onPause() {

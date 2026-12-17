@@ -60,8 +60,8 @@ public final class CoreUpdateManager {
         MAIN.post(() -> {
             if (host.isFinishing()) return;
             new AlertDialog.Builder(host)
-                    .setTitle("Core 已更新")
-                    .setMessage("核心已更新到 " + (ver.isEmpty() ? "新版本" : ver) + "，重启应用后生效。")
+                    .setTitle("播放核心已更新")
+                    .setMessage("播放核心已更新到 " + (ver.isEmpty() ? "新版本" : ver) + "，重启应用后生效。")
                     .setPositiveButton("立即重启", (d, w) -> restart(host))
                     .setNegativeButton("稍后", null)
                     .show();
