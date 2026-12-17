@@ -32,3 +32,20 @@ if git remote get-url origin >/dev/null 2>&1; then
   git rev-parse -q --verify "refs/tags/v$VER" >/dev/null || git tag -a "v$VER" -m "GuoDuo Android $VER" HEAD
   git push origin HEAD:main "v$VER" && echo "✅ 已推送 main + v$VER 到 $(git remote get-url origin)" || echo "⚠️ 推送失败，包已发出；稍后手动 git push origin main v$VER"
 fi
+# GitHub Release：挂安装包（0.1.6/0.1.7 曾漏挂，GitHub 上停在 0.1.5）。失败只提示，包已从 dl.oneduo.app 发出
+if command -v gh >/dev/null && [[ -n "$VER" ]]; then
+  REPO="$(git remote get-url origin | sed -E 's#.*github.com[/:]##; s#\.git$##')"
+  APKSHA="$(shasum -a 256 "$APK" | cut -c1-64)"
+  NAME="guoduo-android-$VER.apk"; cp "$APK" "$OUT/$NAME"
+  BODY="## 果多安卓版 $VER
+
+$(printf '%s\n' "$NOTES" | sed 's/^· /- /')
+
+**下载**：手机浏览器打开 [oneduo.app/android](https://oneduo.app/android)，或下载下面的 \`$NAME\`（SHA-256 \`$APKSHA\`）。已装旧版的，打开 App 会提示更新。
+
+Android 8.0 以上，一个安装包适配直板机 / 折叠屏 / 平板。"
+  for i in 1 2 3 4 5; do git ls-remote -q origin "refs/tags/v$VER" | grep -q . && break; sleep 3; done
+  gh release view "v$VER" -R "$REPO" >/dev/null 2>&1 || gh release create "v$VER" -R "$REPO" --verify-tag --title "果多安卓版 $VER" --notes "$BODY" --latest >/dev/null || true
+  ok=0; for i in 1 2 3 4; do gh release upload "v$VER" -R "$REPO" "$OUT/$NAME" --clobber && { ok=1; break; }; echo "GitHub 上传重试 $i"; sleep 10; done
+  [[ $ok = 1 ]] && echo "✅ GitHub Release v$VER 已挂 $NAME" || echo "⚠️ GitHub Release 没挂上，手动：gh release upload v$VER -R $REPO <apk> --clobber"
+fi
