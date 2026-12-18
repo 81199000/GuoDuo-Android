@@ -38,6 +38,12 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     private companion object {
         /** 拖进度条到离结尾这么近，就算这集看完 */
         const val END_SNAP_MS = 1000L
+        val AUTO_RETRY_CODES = setOf(
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
+            PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
     }
 
     var current by mutableStateOf<PlayItem?>(null); private set
@@ -65,6 +71,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
 
     private var loadJob: Job? = null
     private var playStartedAt = 0L
+    /** 这一集已经自动重试过一次了（再出错就交给用户点「重试」） */
+    private var autoRetried: PlayItem? = null
     private var warm = false
     private var preloadJob: Job? = null
     private var preloadKey: String? = null
@@ -109,6 +117,14 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
                 if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
             }
             override fun onPlayerError(e: PlaybackException) {
+                // 取片服务偶尔回 502（上游地址过期 / 抖一下）：先自己换个新地址重试一次，不让用户一遍遍点「重试」
+                val item = current
+                if (item != null && autoRetried !== item && e.errorCode in AUTO_RETRY_CODES) {
+                    autoRetried = item
+                    android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集")
+                    retry()
+                    return
+                }
                 buffering = false
                 error = "播放失败：${e.errorCodeName}"
             }
