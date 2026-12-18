@@ -460,6 +460,14 @@ fun PlayerPager(
         }
         if (pager.settledPage >= items.size - 3) nearEnd()
     }
+    // 这一集出画面 2 秒后，预加载下一屏（同 iOS / 电视版）；先让当前这集把开头缓冲够，不跟它抢网速
+    LaunchedEffect(holder.firstFrame, holder.current?.key) {
+        if (!holder.firstFrame) return@LaunchedEffect
+        val key = holder.current?.key ?: return@LaunchedEffect
+        delay(2000)
+        val idx = itemsLatest.indexOfFirst { it.key == key }
+        if (idx >= 0) itemsLatest.getOrNull(idx + 1)?.let { holder.preload(it) }
+    }
     val current = holder.current
     LaunchedEffect(current?.key) {
         ui.comments = false; ui.sub = null

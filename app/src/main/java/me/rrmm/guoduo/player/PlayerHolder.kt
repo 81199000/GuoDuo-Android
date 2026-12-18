@@ -12,8 +12,6 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -21,7 +19,6 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import ink.pengfei.lvguo.App
 import ink.pengfei.lvguo.media.PlaybackCompatibility
-import ink.pengfei.lvguo.net.RedFruitUserAgent
 import ink.pengfei.lvguo.net.Repo
 import ink.pengfei.lvguo.store.Store
 import kotlinx.coroutines.CancellationException
@@ -38,6 +35,11 @@ import me.rrmm.guoduo.data.readable
  * 播放地址是取源核心在本机起的解密服务（127.0.0.1），所以这里按普通 MP4 播。
  */
 class PlayerHolder(context: Context, private val scope: CoroutineScope) {
+    private companion object {
+        /** 拖进度条到离结尾这么近，就算这集看完 */
+        const val END_SNAP_MS = 1000L
+    }
+
     var current by mutableStateOf<PlayItem?>(null); private set
     var playing by mutableStateOf(false); private set
     var buffering by mutableStateOf(true); private set
@@ -62,6 +64,12 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     var onEnded: (() -> Unit)? = null
 
     private var loadJob: Job? = null
+    private var playStartedAt = 0L
+    private var warm = false
+    private var preloadJob: Job? = null
+    private var preloadKey: String? = null
+    private var preloadWriter: androidx.media3.datasource.cache.CacheWriter? = null
+    private val appContext = context.applicationContext
     private var wantPlay by mutableStateOf(true)
     private var released = false
 
@@ -74,13 +82,9 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
                 if (mime != MimeTypes.VIDEO_H265) all
                 else all.filter { it.hardwareAccelerated && !it.softwareOnly && !PlaybackCompatibility.isSoftware(it.name) }.ifEmpty { all }
             }
-        val http = DefaultHttpDataSource.Factory()
-            .setUserAgent(RedFruitUserAgent.video())
-            .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(8000)
-            .setReadTimeoutMs(12000)
+        // 走磁盘缓存：下一集预加载进去的开头，切过去直接从本地读
         ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(DefaultDataSource.Factory(context, http)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
             .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5000, 20000, 500, 1000).build())
             // 听书模式要的：别的 App 出声时让位、拔耳机 / 断蓝牙就暂停
             .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
@@ -93,9 +97,12 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering = state == Player.STATE_BUFFERING
                 if (state == Player.STATE_READY) durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-                if (state == Player.STATE_ENDED) { saveProgress(); onEnded?.invoke() }
+                if (state == Player.STATE_ENDED) ended()
             }
-            override fun onRenderedFirstFrame() { firstFrame = true }
+            override fun onRenderedFirstFrame() {
+                if (!firstFrame && playStartedAt > 0) android.util.Log.i("GuoDuo", "首帧 第${current?.number}集 ${android.os.SystemClock.elapsedRealtime() - playStartedAt}ms 预加载=${if (warm) "命中" else "无"}")
+                firstFrame = true
+            }
             // 听书时在后台换集：没有画布，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台画布一挂上画面就是活的
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) firstFrame = true }
             override fun onVideoSizeChanged(size: VideoSize) {
@@ -127,17 +134,20 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     fun play(item: PlayItem, startMs: Long = 0L) {
         if (released) return
         saveProgress()
+        if (preloadKey != item.key) cancelPreload()
         loadJob?.cancel()
         player.stop()
         player.clearMediaItems()
         boost = false; boostLocked = false
         player.setPlaybackSpeed(rate)
-        current = item; vid = null; wantPlay = true
+        current = item; vid = null; wantPlay = true; endedFor = null
+        playStartedAt = android.os.SystemClock.elapsedRealtime()
         firstFrame = false; buffering = true; error = null
         positionMs = startMs; durationMs = 0L; definition = ""
         loadJob = scope.launch {
             try {
                 val source = Api.source(item)
+                warm = MediaCache.preloadable(source.url) && MediaCache.cachedBytes(appContext, source.url) > 0
                 vid = source.vid; definition = source.definition; definitions = source.available
                 player.setMediaItem(
                     MediaItem.Builder().setUri(source.url).setMediaMetadata(
@@ -177,6 +187,51 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         val to = ms.coerceIn(0L, durationMs)
         positionMs = to
         player.seekTo(to)
+        // 拖到最后一秒：当成这集看完了，直接换下一集（暂停着拖过去也一样，播放器自己不会报「播完」）
+        if (durationMs - to <= END_SNAP_MS) ended()
+    }
+
+    /**
+     * 下一集预加载（同 iOS / 电视版）：先取好播放地址，再把开头 [MediaCache.PRELOAD_BYTES] 拉进磁盘缓存。
+     * 同一集只预加载一次；换集时没用上的预加载会被取消。
+     */
+    fun preload(next: PlayItem) {
+        if (released || preloadKey == next.key || current?.key == next.key) return
+        cancelPreload()
+        preloadKey = next.key
+        preloadJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val started = android.os.SystemClock.elapsedRealtime()
+            try {
+                val source = Api.source(next)
+                if (!MediaCache.preloadable(source.url)) return@launch
+                if (MediaCache.cachedBytes(appContext, source.url) >= MediaCache.PRELOAD_BYTES) return@launch
+                val writer = MediaCache.writer(appContext, source.url)
+                preloadWriter = writer
+                writer.cache()
+                android.util.Log.i("GuoDuo", "预加载 第${next.number}集 ${source.definition} ${MediaCache.cachedBytes(appContext, source.url) / 1024}KB ${android.os.SystemClock.elapsedRealtime() - started}ms")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.i("GuoDuo", "预加载 第${next.number}集 没成：${e.readable()}")
+            } finally {
+                preloadWriter = null
+            }
+        }
+    }
+
+    /** 一集只报一次「播完」：拖到末尾已经报过，播放器随后自己播到头不再报，免得一下翻两集 */
+    private var endedFor: PlayItem? = null
+    private fun ended() {
+        val item = current ?: return
+        if (endedFor === item) return
+        endedFor = item
+        saveProgress(); onEnded?.invoke()
+    }
+
+    private fun cancelPreload() {
+        preloadWriter?.cancel()
+        preloadJob?.cancel()
+        preloadJob = null; preloadWriter = null; preloadKey = null
     }
 
     /** 换倍速（「更多」里选的） */
@@ -223,6 +278,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         saveProgress()
         released = true
         loadJob?.cancel()
+        cancelPreload()
         player.release()
     }
 }

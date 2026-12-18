@@ -161,7 +161,9 @@ object Api {
         val loader = coil.Coil.imageLoader(context)
         loader.memoryCache?.clear()
         loader.diskCache?.clear()
-        context.cacheDir.listFiles()?.forEach { if (it.name != "image_cache") it.deleteRecursively() }
+        // 视频缓存目录播放器正占着，按条目清，不能直接删文件夹
+        me.rrmm.guoduo.player.MediaCache.clear(context)
+        context.cacheDir.listFiles()?.forEach { if (it.name != "image_cache" && it.name != me.rrmm.guoduo.player.MediaCache.DIR) it.deleteRecursively() }
     }
     suspend fun isFavorite(id: String): Boolean = io { Store.isFavorite(id) }
     suspend fun toggleFavorite(ref: SeriesRef, vid: String?): Boolean = io {
