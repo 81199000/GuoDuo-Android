@@ -90,6 +90,9 @@ object Api {
 
     suspend fun detail(id: String): Repo.Detail = io { Repo.detail(id) }
 
+    /** 同系列的各季（专辑首页盒子下面的选季） */
+    suspend fun seasons(id: String): List<Repo.Season> = io { Repo.seasons(id, "") }
+
     /** 这一集的官方点赞数 / 评论数（详情接口带的，有内存缓存）；拿不到的是 null */
     suspend fun episodeStats(item: PlayItem): Pair<Long?, Long?> = io {
         val eps = Repo.detail(item.seriesId).episodes

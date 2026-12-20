@@ -40,6 +40,14 @@ object GD {
     val settingRed = Color(0xFFFF453A)
     val settingBlue = Color(0xFF0A84FF)
     val toggleOn = Color(0xFF30D158)
+    /** 专辑首页：黑玻璃台面底、毛笔金字三段金、热度小图标金、盒子没封面时的底、压暗用的墨 */
+    val shelfBase = Color(0xFF060606)
+    val shelfGoldLight = Color(0xFFFFEBB8)
+    val shelfGold = Color(0xFFFFDB99)
+    val shelfGoldDark = Color(0xFFE6B86B)
+    val shelfIcon = Color(0xFFF2C780)
+    val shelfCase = Color(0xFF292929)
+    val ink = Color(0xFF000000)
     val radius = 10.dp
     val radiusSmall = 6.dp
 }
