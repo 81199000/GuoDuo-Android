@@ -45,6 +45,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronLeft
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -235,7 +237,7 @@ private fun MoreItem(icon: ImageVector, title: String, on: Boolean = false, modi
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
+fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit, onBack: (() -> Unit)? = null) {
     ModalBottomSheet(
         onDismissRequest = { ui.more = false; ui.sub = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -258,6 +260,9 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
                     add { m -> MoreItem(Icons.Filled.Tv, "投到电视", modifier = m) { ui.openCast() } }
                     add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
                     if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
+                    // 同 iOS：下胶囊靠左 / 靠右一键换；剧集页多一格「返回」（右侧栏的返回键去掉了）
+                    add { m -> MoreItem(Icons.Filled.SwapHoriz, if (NavPrefs.left) "菜单靠右" else "菜单靠左", modifier = m) { NavPrefs.left = !NavPrefs.left } }
+                    if (onBack != null) add { m -> MoreItem(Icons.Filled.ChevronLeft, "返回", modifier = m, onClick = onBack) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     cells.chunked(cols).forEach { row ->

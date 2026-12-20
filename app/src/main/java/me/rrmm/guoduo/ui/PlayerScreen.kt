@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -57,6 +58,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -234,6 +237,8 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     val likeLabel: String get() = likeCount?.let { countText(it + if (liked) 1 else 0) } ?: if (liked) "已点赞" else "点赞"
     val commentLabel: String get() = commentCount?.takeIf { it > 0 }?.let { countText(it) } ?: "评论"
     var hint by mutableStateOf(false)
+    /** 双指按在画面上：锁住上下翻页，双指竖滑不带着翻集 */
+    var twoFingers by mutableStateOf(false)
     /** 这台机器能不能画中画；进小窗的动作由播放页接上（要拿 Activity） */
     var pipSupported by mutableStateOf(false)
     var enterPip: () -> Unit = {}
@@ -321,6 +326,16 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
         } else {
             Immersive.override = true; more = false; clean = true
             flash("沉浸式：播放时藏按钮，暂停显示")
+        }
+    }
+
+    /** 双指上 / 下滑：照设置里选的动作（同 iOS runTwoFinger） */
+    fun twoFinger(choice: TwoFingerChoice, onEpisodes: () -> Unit) {
+        when (choice) {
+            TwoFingerChoice.More -> { if (clean) clean = false; sub = null; more = !more }
+            TwoFingerChoice.Immersive -> { more = false; toggleConsoleImmersive() }
+            TwoFingerChoice.Episodes -> onEpisodes()
+            TwoFingerChoice.None -> Unit
         }
     }
 
@@ -423,6 +438,8 @@ fun PlayerPager(
     // 听书模式：退到后台前把播放器交给媒体会话服务（锁屏 / 通知栏的控制 + 前台服务保活）
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (Listen.on && !Pip.active) Listen.attach(context.applicationContext, holder.player)
+        // 没开听书：媒体会话服务一律撤掉，通知栏 / 锁屏不留播放卡片
+        else Listen.detach()
         holder.background(true)
     }
     LifecycleEventEffect(Lifecycle.Event.ON_START) {
@@ -484,14 +501,11 @@ fun PlayerPager(
     LaunchedEffect(wantsClean) { if (wantsClean) { delay(Immersive.DELAY_MS); ui.clean = true } }
     // 常规模式暂停立刻出菜单；半折叠暂停不退出，只让触控板按钮出来
     LaunchedEffect(userPaused, tabletop) { if (userPaused && !tabletop) ui.clean = false }
-    // 手势提示：每次启动第一次看视频弹一次
+    // 触控板手势提示：每次启动第一次进桌面姿态弹一次（画面上的旧 4 秒提示已换成手势说明卡）
     LaunchedEffect(holder.firstFrame, tabletop) {
-        if (!holder.firstFrame) return@LaunchedEffect
-        if (tabletop && !GestureHint.consoleShown) { GestureHint.consoleShown = true; GestureHint.playerShown = true; ui.hint = true }
-        else if (!tabletop && !GestureHint.playerShown) { delay(4000); GestureHint.playerShown = true; ui.hint = true }
+        if (holder.firstFrame && tabletop && !GestureHint.consoleShown) { GestureHint.consoleShown = true; ui.hint = true }
     }
-    // 收提示单独计时：切集、换姿态打断上面那个也照样会收
-    LaunchedEffect(ui.hint) { if (ui.hint) { delay(if (tabletop) 6000 else 4000); ui.hint = false } }
+    LaunchedEffect(ui.hint) { if (ui.hint) { delay(6000); ui.hint = false } }
 
     BackHandler(ui.comments || ui.episodes || ui.sub != null || ui.cast) {
         when {
@@ -516,13 +530,16 @@ fun PlayerPager(
         if (series) scope.launch { pager.scrollToPage(index) } else item?.let { onPlayEpisode(it, index) }
     }
 
+    // 选集：剧集页打开选集，推荐流里是「看全集」= 这部剧的详情（同 iOS openAllEpisodes）
+    val episodes: () -> Unit = { ui.more = false; if (series) ui.episodes = true else detail() }
     val video: @Composable (Boolean) -> Unit = { console ->
-        VideoArea(items, pager, ui, series, console, onBack, detail)
+        VideoArea(items, pager, ui, series, console, onBack, detail, episodes)
     }
     val commentsPane: @Composable () -> Unit = {
         if (item != null) CommentPanel(item, holder.vid, fillsPane = true, atTop = !tabletop) { ui.comments = false }
     }
 
+    Box(Modifier.fillMaxSize()) {
     when {
         // 小窗：只留画面，菜单、选集、评论、触控板都不画
         pip -> video(true)
@@ -562,7 +579,32 @@ fun PlayerPager(
             if (ui.comments && item != null) CommentSheet(item, holder.vid) { ui.comments = false }
         }
     }
-    if (ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.more = false; detail() })
+    val chrome = !(ui.clean && !holder.userPaused)
+    // 下胶囊：跟首页同一根、同一个固定位置；「更多」= 播放菜单。沉浸时收起，进度改画到挖孔外一圈
+    if (!tabletop && !pip) {
+        androidx.compose.animation.AnimatedVisibility(chrome, Modifier.matchParentSize(), enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize()) {
+                NavPlaced {
+                    NavCapsule(
+                        LocalNavTabs.current.entries(), onMore = { ui.sub = null; ui.more = !ui.more }, moreSelected = ui.more,
+                        holder = holder, seeking = ui.seeking, seekMs = ui.seekMs,
+                    )
+                }
+            }
+        }
+        if (!chrome && NavPrefs.cameraRing) CameraRing(holder)
+        // 选集（窄屏 / 常规）：从底下弹出来，盖住下面 62%
+        if (ui.episodes && item != null && !book) Box(Modifier.fillMaxSize()) {
+            Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.episodes = false })
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) })
+            }
+        }
+    }
+    // 手势说明：第一次进播放页 1.2 秒后弹一次
+    GestureGuideHost(eligible = holder.firstFrame && !tabletop && !pip)
+    }
+    if (ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.more = false; detail() }, onBack = if (series) ({ ui.more = false; onBack() }) else null)
     if (ui.cast && !tabletop && !pip) CastSheet(ui)
 }
 
@@ -570,19 +612,19 @@ fun PlayerPager(
 @Composable
 private fun VideoArea(
     items: List<PlayItem>, pager: PagerState, ui: PlayerUi, series: Boolean, console: Boolean,
-    onBack: () -> Unit, onDetail: () -> Unit,
+    onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit,
 ) {
     val holder = ui.holder
     val chrome = !console && !(ui.clean && !holder.userPaused)
     Box(Modifier.fillMaxSize().background(Color.Black).clipToBounds()) {
-        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1) { page ->
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1, userScrollEnabled = !ui.twoFingers) { page ->
             val item = items[page]
             Box(Modifier.fillMaxSize()) {
-                VideoPage(item, ui, console, onBack, onDetail)
+                VideoPage(item, ui, console, onBack, onDetail, onEpisodes)
                 AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) }
             }
         }
-        AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onBack) }
+        AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onEpisodes) }
         // 桌面姿态：暂停时左上角出剧名
         val current = holder.current
         if (console && !Pip.active && holder.userPaused && current != null) ConsoleTitle(current, holder)
@@ -595,9 +637,6 @@ private fun VideoArea(
         AnimatedVisibility(ui.heart, Modifier.align(Alignment.Center), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
             Icon(Icons.Filled.Favorite, contentDescription = null, tint = GD.accent, modifier = Modifier.size(96.dp))
         }
-        AnimatedVisibility(ui.hint && !console, Modifier.align(Alignment.Center), enter = fadeIn(), exit = fadeOut()) {
-            HintCard(listOf("双指左滑：剧集详情", "双指右滑：返回", "双击点赞　长按 2 倍速", "左右滑快进快退"))
-        }
         val toast = ui.toast
         if (toast != null) Text(
             toast, color = GD.onMedia, fontSize = 13.sp,
@@ -609,11 +648,12 @@ private fun VideoArea(
 
 /** 一屏：画面（只有当前这一屏接播放器）+ 中间的状态。 */
 @Composable
-private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: () -> Unit, onDetail: () -> Unit) {
+private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit) {
     val holder = ui.holder
     val isCurrent = holder.current?.key == item.key
     val back by rememberUpdatedState(onBack)
     val detail by rememberUpdatedState(onDetail)
+    val episodes by rememberUpdatedState(onEpisodes)
     BoxWithConstraints(
         Modifier.fillMaxSize().background(Color.Black).clipToBounds().then(
             // 桌面姿态手都放在下半屏的触控板上，画面不接手势，只留上下滑翻页
@@ -626,8 +666,16 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
                     onSeekStart = { ui.seekStart() },
                     onSeek = { dx, width -> ui.seekBy(dx, width) },
                     onSeekEnd = { ui.seekEnd(it) },
-                    onTwoSwipe = { when (it) { Swipe.Left -> detail(); Swipe.Right -> back(); else -> Unit } },
+                    onTwoSwipe = {
+                        when (it) {
+                            Swipe.Left -> detail(); Swipe.Right -> back()
+                            Swipe.Up -> ui.twoFinger(NavPrefs.up, episodes)
+                            Swipe.Down -> ui.twoFinger(NavPrefs.down, episodes)
+                        }
+                    },
+                    // 捏合只切铺满 / 完整画面，画面不跟手缩放
                     onPinch = { ui.fill(it) },
+                    onTwoFingers = { ui.twoFingers = it },
                 )
             },
         ),

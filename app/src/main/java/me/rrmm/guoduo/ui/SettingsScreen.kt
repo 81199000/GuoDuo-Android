@@ -1,6 +1,21 @@
 package me.rrmm.guoduo.ui
 
 import me.rrmm.guoduo.player.Listen
+import androidx.compose.material.icons.filled.DonutLarge
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.ViewSidebar
+import androidx.compose.material.icons.filled.FirstPage
+import androidx.compose.material.icons.filled.Swipe
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Dashboard
 import me.rrmm.guoduo.update.Updater
@@ -113,6 +128,8 @@ fun SettingsScreen() {
         onDispose { Session.unlisten(watcher) }
     }
     var qualityMenu by remember { mutableStateOf(false) }
+    var gestureGuide by remember { mutableStateOf(false) }
+    var tintPicker by remember { mutableStateOf(false) }
 
     LaunchedEffect(cacheVersion) {
         cache = try { Api.cacheBytes(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -134,7 +151,7 @@ fun SettingsScreen() {
                             MenuValue(listOf("奈飞", "专辑"), if (HomeStyle.shelf) 1 else 0) { HomeStyle.set(it == 1) }
                         }
                     }
-                    Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。") {
+                    Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回，双指上 / 下滑按上面设置。") {
                         SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
                             Box {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -172,6 +189,39 @@ fun SettingsScreen() {
                             Toggle("自动沉浸式", autoImmersive) {
                                 autoImmersive = it; prefs.edit().putBoolean("immersive_auto", it).apply(); Immersive.override = null
                             }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.DonutLarge, GD.settingOrange, "灵动岛进度圈", "沉浸式播放时，进度绕着前摄挖孔画一圈") {
+                            Toggle("灵动岛进度圈", NavPrefs.cameraRing) { NavPrefs.cameraRing = it }
+                        }
+                    }
+                    Group("播放菜单", footer = "菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。灵动岛开关在上面「灵动岛进度圈」。") {
+                        SettingRow(Icons.Filled.Palette, GD.settingOrange, "菜单胶囊颜色", onClick = { tintPicker = true }) {
+                            Text(NavPrefs.tint.title, color = GD.text2, fontSize = 15.sp); Chevron()
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.ViewSidebar, GD.settingOrange, "菜单栏位置") {
+                            MenuValue(listOf("右下", "左下"), if (NavPrefs.left) 1 else 0) { NavPrefs.left = it == 1 }
+                        }
+                        Divider()
+                        // 展开 / 直板机竖屏时右侧状态图标会压住下胶囊：往里收一点
+                        SettingRow(Icons.Filled.FirstPage, GD.settingOrange, "下胶囊离边") {
+                            Slider(
+                                value = NavPrefs.extraInset, onValueChange = { NavPrefs.extraInset = it }, valueRange = 0f..60f, steps = 29,
+                                colors = SliderDefaults.colors(thumbColor = GD.onMedia, activeTrackColor = GD.toggleOn, inactiveTrackColor = GD.surfaceHigh),
+                                modifier = Modifier.width(120.dp).semantics { contentDescription = "下胶囊离边" },
+                            )
+                            Text("${NavPrefs.extraInset.toInt()}", color = GD.text2, fontSize = 15.sp, modifier = Modifier.width(26.dp))
+                        }
+                        Divider()
+                        SettingRow(Icons.AutoMirrored.Filled.HelpOutline, GD.settingOrange, "手势说明", onClick = { gestureGuide = true }) { Chevron() }
+                        Divider()
+                        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指上滑") {
+                            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.up.ordinal) { NavPrefs.up = TwoFingerChoice.entries[it] }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指下滑") {
+                            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.down.ordinal) { NavPrefs.down = TwoFingerChoice.entries[it] }
                         }
                     }
                     Group("弹幕", footer = "密度、透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
@@ -271,6 +321,39 @@ fun SettingsScreen() {
         },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消", color = GD.text2) } },
     )
+
+    // 菜单胶囊颜色（同 iOS DYNavTint：十五档，自定义填 #RRGGBB）
+    if (tintPicker) AlertDialog(
+        onDismissRequest = { tintPicker = false },
+        containerColor = GD.surfaceHigh,
+        title = { Text("菜单胶囊颜色", color = GD.text) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                NavTint.entries.forEach { t ->
+                    Row(
+                        Modifier.fillMaxWidth().clickable { NavPrefs.tint = t }.padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(24.dp).navGlass(t, NavPrefs.custom))
+                        Text(t.title, color = GD.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        if (NavPrefs.tint == t) Icon(Icons.Filled.Check, contentDescription = "已选", tint = GD.accent)
+                    }
+                }
+                if (NavPrefs.tint == NavTint.Custom) {
+                    var hex by remember { mutableStateOf(NavPrefs.custom) }
+                    OutlinedTextField(
+                        hex, { hex = it; if (NavTint.color(it) != null) NavPrefs.custom = it.trim().let { s -> if (s.startsWith("#")) s else "#$s" } },
+                        label = { Text("自定义 #RRGGBB") }, singleLine = true,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { tintPicker = false }) { Text("完成", color = GD.accent) } },
+    )
+
+    if (gestureGuide) Dialog(onDismissRequest = { gestureGuide = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        GestureGuideCard { gestureGuide = false }
+    }
 }
 
 /** 一组：灰色小标题 + 圆角卡片 + 灰色说明 */

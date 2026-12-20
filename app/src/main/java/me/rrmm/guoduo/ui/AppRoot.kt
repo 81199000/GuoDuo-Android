@@ -120,7 +120,8 @@ fun AppRoot(activity: Activity) {
         BackHandler(stack.isNotEmpty()) { nav.back() }
         BackHandler(stack.isEmpty() && tab != Tab.Home) { tab = Tab.Home }
 
-        CompositionLocalProvider(LocalPosture provides posture, LocalNav provides nav) {
+        val navTabs = remember(tab, stack.isEmpty()) { NavTabs(if (stack.isEmpty()) tab else null) { t -> stack.clear(); tab = t } }
+        CompositionLocalProvider(LocalPosture provides posture, LocalNav provides nav, LocalNavTabs provides navTabs) {
             val top = stack.lastOrNull()
             if (top == null) {
                 Tabs(tab, { tab = it }) { current ->
@@ -152,61 +153,35 @@ fun AppRoot(activity: Activity) {
     }
 }
 
-/** 主菜单胶囊的尺寸：跟播放页右侧栏同宽、同样离右边，进出推荐页时两根栏在同一条竖线上。 */
-object TabRail {
-    val width = Rail.width
-    val side = Rail.side
-    /** 胶囊底到屏幕下沿（系统导航条之上） */
-    val bottom = 24.dp
-    val item = 52.dp
-    /** 各页右边要让出的宽度：离边 + 栏宽 + 8 的间隙 */
-    val reserve = side + width + 8.dp
-    /** 窄屏底部横胶囊：每格宽、离下沿、各页底下要让出的高度（胶囊高 + 上下间隙） */
-    val barItem = 64.dp
-    val barGap = 10.dp
-    val bottomBar = width + barGap + 12.dp
-}
-
-/** 标签页要让开的地方：右边是主菜单胶囊，下边是系统导航条。不在标签页里（详情 / 设置…）时都是 0。 */
+/** 标签页要让开的地方：右边是下胶囊，下边是系统导航条。不在标签页里（详情 / 设置…）时都是 0。 */
 data class TabInsets(val end: Dp = 0.dp, val bottom: Dp = 0.dp)
 
 val LocalTabInsets = compositionLocalOf { TabInsets() }
 
+/** 下胶囊上的四个标签（后面再接「更多」）：各页包括播放页都画同一根，点了回到对应标签页 */
+class NavTabs(val current: Tab?, val select: (Tab) -> Unit) {
+    fun entries(): List<NavEntry> = Tab.entries.map { t -> NavEntry("tab.${t.name}", t.label, t.icon, selected = t == current) { select(t) } }
+}
+
+val LocalNavTabs = staticCompositionLocalOf { NavTabs(null) { } }
+
 /**
- * 主菜单。宽屏（折叠屏展开、平板、横过来的直板机）同 iOS 在 Duo 上的系统标签栏：右下角一根竖着的玻璃胶囊，
- * 内容给它让出右边一条，横滑的海报照样从它底下穿过去。
- * 窄屏（直板机竖屏、折叠屏外屏）同 iPhone 的系统标签栏：底部居中一条横着的玻璃胶囊，
- * 竖胶囊在 400dp 宽的屏上要吃掉右边 70dp，用户看着像「右边显示不全」。
+ * 主菜单 = 同 iOS 的 DouDuo 下胶囊：右下（或左下）一根竖玻璃胶囊，贴物理边 6、离底 34，所有页同一个位置。
+ * 推荐页由播放层自己画同一根（「更多」= 播放菜单），其它页这里画（「更多」= 设置）。
  */
 @Composable
 private fun Tabs(tab: Tab, onTab: (Tab) -> Unit, content: @Composable (Tab) -> Unit) {
-    // 推荐页同 iOS：整屏画面，不留主菜单，右侧栏上的返回键回首页
     if (tab == Tab.Feed) { Box(Modifier.fillMaxSize()) { content(tab) }; return }
+    val nav = LocalNav.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val side = LocalPosture.current.wide
+    val left = NavPrefs.left
+    // 标签页外层已经让开了左右安全区：这里按安全区里面算
+    val reserve = navReserve(left, insideSafe = true)
     Box(Modifier.fillMaxSize()) {
-        val insets = if (side) TabInsets(end = TabRail.reserve, bottom = navBottom)
-        else TabInsets(end = 0.dp, bottom = navBottom + TabRail.bottomBar)
-        CompositionLocalProvider(LocalTabInsets provides insets) { content(tab) }
-        val bar = Modifier.clip(CircleShape).background(GD.tabGlass).border(0.5.dp, GD.glassStroke, CircleShape).selectableGroup()
-        val item: @Composable (Tab, Modifier) -> Unit = { t, m ->
-            val on = t == tab
-            Box(
-                m.clip(RoundedCornerShape(21.dp))
-                    .background(if (on) GD.tabSelected else Color.Transparent)
-                    .selectable(selected = on, role = Role.Tab, onClick = { onTab(t) }),
-                contentAlignment = Alignment.Center,
-            ) { Icon(t.icon, contentDescription = t.label, tint = if (on) GD.text else GD.text.copy(alpha = 0.8f), modifier = Modifier.size(25.dp)) }
+        // 胶囊在左：内容从左边让开；在右：交给各页按 end 让
+        Box(Modifier.fillMaxSize().padding(start = if (left) reserve else 0.dp)) {
+            CompositionLocalProvider(LocalTabInsets provides TabInsets(end = if (left) 0.dp else reserve, bottom = navBottom)) { content(tab) }
         }
-        if (side) Column(
-            Modifier.align(Alignment.BottomEnd).padding(end = TabRail.side, bottom = TabRail.bottom + navBottom)
-                .width(TabRail.width).then(bar).padding(vertical = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) { Tab.entries.forEach { t -> item(t, Modifier.size(TabRail.width, TabRail.item).padding(horizontal = 4.dp)) } }
-        else Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = TabRail.barGap + navBottom)
-                .then(bar).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) { Tab.entries.forEach { t -> item(t, Modifier.size(TabRail.barItem, TabRail.width).padding(vertical = 4.dp)) } }
+        NavPlaced(insideSafe = true) { NavCapsule(LocalNavTabs.current.entries(), onMore = { nav.settings() }) }
     }
 }

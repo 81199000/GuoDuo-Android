@@ -24,7 +24,7 @@ enum class Swipe { Left, Right, Up, Down }
 /**
  * 播放画面和半折叠触控板共用的一套手势，数值照 iOS 版（PlayerGestureView / HGTrackpadSurface）：
  * 长按 0.3 秒进 2 倍速，按住上下滑过 50 锁定 / 解锁；双指滑 56 起算、主方向要比另一方向大三成；
- * 双指间距变到 0.94 以下 / 1.06 以上算捏合。
+ * 双指间距变到 0.94 以下 / 1.06 以上算捏合（只切铺满 / 完整画面，画面不跟手缩放）。
  */
 class MediaGestures(
     /** 触控板：单击马上生效（双击时由调用方撤回）；画面上：等一下确认不是双击 */
@@ -43,6 +43,8 @@ class MediaGestures(
     val onTwoSwipe: (Swipe) -> Unit,
     val onPinch: ((fill: Boolean) -> Unit)? = null,
     val onTwoDoubleTap: (() -> Unit)? = null,
+    /** 双指按下 / 全部抬起：播放页据此锁住上下翻页，双指竖滑时视频不跟着翻集 */
+    val onTwoFingers: ((Boolean) -> Unit)? = null,
 )
 
 private enum class Mode { Idle, Hold, Seek, Adjust, Two, Pass }
@@ -100,6 +102,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                     if (mode == Mode.Seek) g.onSeekEnd(true)
                     if (mode == Mode.Adjust) g.onAdjustEnd?.invoke()
                     mode = Mode.Two
+                    g.onTwoFingers?.invoke(true)
                     twoCenter = center(pressed)
                     twoSpan = span(pressed).coerceAtLeast(1f)
                 }
@@ -157,7 +160,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                 Mode.Hold -> g.onHold(false)
                 Mode.Seek -> g.onSeekEnd(false)
                 Mode.Adjust -> g.onAdjustEnd?.invoke()
-                Mode.Two -> if (!twoFired) {
+                Mode.Two -> if (!twoFired.also { g.onTwoFingers?.invoke(false) }) {
                     when {
                         ratio < 0.94f -> g.onPinch?.invoke(false)
                         ratio > 1.06f -> g.onPinch?.invoke(true)
