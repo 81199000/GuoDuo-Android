@@ -582,7 +582,7 @@ fun ShelfHome() {
                     if (vid != null && vid == current?.id && !dragging) ShelfVideo(g, density)
                     when {
                         wide -> WidePanel(items[selected], infoX, infoW, H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
-                        crease != null -> FoldPanel(items[selected], W - 8.dp - reserve, crease.second + px(g.h * ShelfGeo.REFL * 0.45f), H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
+                        crease != null -> FoldPanel(items[selected], W - 8.dp - reserve, crease.second + px(g.h * ShelfGeo.REFL * 0.3f), H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
                         tall -> TallCaption(items[selected], g, W, reserve, top - headerH, headerH, tallCaptionH) { nav.open(it) }
                         else -> Caption(items[selected], g, W, reserve, captionH) { nav.open(it) }
                     }
@@ -896,16 +896,18 @@ private fun FoldPanel(it: ShelfItem, segW: Dp, y0: Dp, bottomLimit: Dp, play: (S
     val info = infos[it.id]
     val list = seasons[it.id] ?: emptyList()
     Column(
-        Modifier.offset(x = 8.dp, y = y0).width(segW).requiredHeight(max(80f, (bottomLimit - y0).value).dp).padding(top = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+        Modifier.offset(x = 8.dp, y = y0).width(segW).requiredHeight(max(80f, (bottomLimit - y0).value).dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         PlayTitle(it, play)
         Stats(it)
         val tags = (info?.tags.orEmpty() + it.tags).distinct().take(3).joinToString(" · ")
         val actors = info?.actors?.take(3)?.joinToString(" / ")?.let { "主演 $it" }
-        listOfNotNull(tags.takeIf { it.isNotEmpty() }, actors).forEach { m -> Text(m, color = white.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1) }
+        // 标签 · 主演并一行，给简介腾出 3 行
+        val meta = listOfNotNull(tags.takeIf { it.isNotEmpty() }, actors).joinToString("   ")
+        if (meta.isNotEmpty()) Text(meta, color = white.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
         val intro = it.intro.ifEmpty { info?.intro ?: "" }
-        if (intro.isNotEmpty()) Text(intro, color = white.copy(alpha = 0.62f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
+        if (intro.isNotEmpty()) Text(intro, color = white.copy(alpha = 0.62f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
         else if (it.subtitle.isNotEmpty()) Text(it.subtitle, color = white.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
         if (list.size > 1) SeasonBar(list, it.id, segW, open = open)
     }
