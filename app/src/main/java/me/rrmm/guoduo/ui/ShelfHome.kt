@@ -101,6 +101,9 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.geometry.isUnspecified
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
@@ -353,6 +356,8 @@ private object ShelfPreview {
                 val ep = d.episodes[i]
                 val source = Api.source(PlayItem(it.id, it.ref.title, it.ref.cover, i, ep.index, ep.vid, d.episodes.size, track = false))
                 val p = player(context)
+                p.removeListener(sizeListener); p.addListener(sizeListener)
+                view?.let { v -> p.setVideoTextureView(v) }
                 p.setMediaItem(MediaItem.fromUri(source.url))
                 p.volume = if (muted) 0f else 1f
                 p.prepare()
@@ -376,8 +381,35 @@ private object ShelfPreview {
         return index to p.currentPosition
     }
 
-    fun attach(v: TextureView) { player?.setVideoTextureView(v) }
-    fun detach(v: TextureView) { player?.clearVideoTextureView(v) }
+    private var view: TextureView? = null
+    private var videoW = 0
+    private var videoH = 0
+    private val sizeListener = object : androidx.media3.common.Player.Listener {
+        override fun onVideoSizeChanged(size: androidx.media3.common.VideoSize) {
+            videoW = (size.width * size.pixelWidthHeightRatio).roundToInt(); videoH = size.height; crop()
+        }
+    }
+
+    /** 片段按原比例铺满盒面（中心裁切），不拉伸 */
+    private fun crop() {
+        val v = view ?: return
+        val vw = v.width.toFloat(); val vh = v.height.toFloat()
+        if (vw <= 0f || vh <= 0f || videoW <= 0 || videoH <= 0) return
+        val s = max(vw / videoW, vh / videoH)
+        val m = android.graphics.Matrix()
+        // TextureView 默认把画面拉满整块：先缩回原比例，再按铺满放大
+        m.setScale(videoW * s / vw, videoH * s / vh, vw / 2f, vh / 2f)
+        v.setTransform(m)
+    }
+
+    fun attach(v: TextureView) {
+        view = v
+        player?.removeListener(sizeListener); player?.addListener(sizeListener)
+        player?.setVideoTextureView(v)
+        v.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> crop() }
+        crop()
+    }
+    fun detach(v: TextureView) { player?.clearVideoTextureView(v); if (view === v) view = null }
 
     /** 从哪集哪毫秒放：继续观看按断点；其余按本机进度，没有就第 1 集开头 */
     suspend fun startPoint(it: ShelfItem): Pair<Int, Long> {
@@ -721,6 +753,18 @@ private fun ShelfGeo.coverQuad(d: Float): List<Offset> =
     listOf(project(d, -w / 2, -h / 2, 0f), project(d, w / 2, -h / 2, 0f), project(d, w / 2, h / 2, 0f), project(d, -w / 2, h / 2, 0f))
 
 /** 盒子正面：封面铺满 + 影碟盒的塑料感（左侧铰链条、斜向覆膜反光、细边） */
+/** 封面按原比例铺满（多出来的裁掉，同 iOS scaledToFill），不再硬拉成盒子比例 */
+private fun DrawScope.drawFill(painter: Painter, w: Float, h: Float) {
+    val src = painter.intrinsicSize
+    if (src.isUnspecified || src.width <= 0f || src.height <= 0f) { with(painter) { draw(Size(w, h)) }; return }
+    val s = max(w / src.width, h / src.height)
+    val dw = src.width * s
+    val dh = src.height * s
+    clipRect(0f, 0f, w, h) {
+        translate((w - dw) / 2f, (h - dh) / 2f) { with(painter) { draw(Size(dw, dh)) } }
+    }
+}
+
 private fun DrawScope.drawCover(g: ShelfGeo, d: Float, painter: Painter?, dim: Float) {
     val w = g.w; val h = g.h; val dp = density
     inQuad(quad(w, h, g.coverQuad(d))) { coverFace(w, h, dp, painter, dim) }
@@ -730,7 +774,7 @@ private fun DrawScope.coverFace(w: Float, h: Float, dp: Float, painter: Painter?
     val clip = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, 3 * dp, 3 * dp)) }
     clipPath(clip) {
         drawRect(GD.shelfCase, size = Size(w, h))
-        if (painter != null) with(painter) { draw(Size(w, h)) }
+        if (painter != null) drawFill(painter, w, h)
         // 铰链条：盒子左边一道压暗 + 一条高光
         drawRect(Brush.horizontalGradient(listOf(GD.ink.copy(alpha = 0.45f), white.copy(alpha = 0.10f), GD.ink.copy(alpha = 0.12f), Color.Transparent), 0f, w * 0.075f), size = Size(w * 0.075f, h))
         // 覆膜反光：左上一道斜光
@@ -768,7 +812,7 @@ private fun DrawScope.drawSpine(g: ShelfGeo, d: Float, painter: Painter?, title:
     inQuad(quad(t, h, q)) {
         clipPath(Path().apply { addRect(Rect(0f, 0f, t, h)) }) {
             drawRect(GD.shelfCase, size = Size(t, h))
-            if (painter != null) with(painter) { draw(Size(t, h)) }
+            if (painter != null) drawFill(painter, t, h)
             drawRect(GD.ink.copy(alpha = 0.45f), size = Size(t, h))
             val style = TextStyle(color = white.copy(alpha = 0.9f), fontSize = (max(6f, t / density * 0.5f)).sp, fontWeight = FontWeight.SemiBold)
             val layout = measurer.measure(title, style, maxLines = 1, softWrap = false)
