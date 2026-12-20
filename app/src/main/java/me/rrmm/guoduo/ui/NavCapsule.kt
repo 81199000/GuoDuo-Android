@@ -444,16 +444,10 @@ fun CameraRing(holder: PlayerHolder, modifier: Modifier = Modifier) {
     val view = LocalView.current
     val density = LocalDensity.current
     var origin by remember { mutableStateOf(Offset.Zero) }
-    val cut: RectF? = remember(view.rootWindowInsets) {
-        val rects = view.rootWindowInsets?.displayCutout?.boundingRects.orEmpty()
-        rects.firstNotNullOfOrNull { r ->
-            val w = r.width() / density.density; val h = r.height() / density.density
-            when {
-                w in 8f..70f && h in 8f..70f -> RectF(r)
-                w > h * 2 && h in 20f..50f && r.top > 4 -> RectF(r)
-                else -> null
-            }
-        }
+    val config = androidx.compose.ui.platform.LocalConfiguration.current
+    // 转屏 / 折叠切屏后重取（挖孔会从顶边换到侧边）
+    val cut: RectF? = remember(view.rootWindowInsets, config.orientation, config.screenWidthDp, config.screenHeightDp) {
+        CameraCutout.find(view, density.density)
     }
     val duration = holder.durationMs
     val target = if (duration > 0) (holder.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
@@ -481,6 +475,43 @@ fun CameraRing(holder: PlayerHolder, modifier: Modifier = Modifier) {
         m.getSegment(0f, m.length * max(anim.value, 0.004f), part, true)
         drawPath(part, GD.navBlack.copy(alpha = 0.45f), style = Stroke(line + 1.5.dp.toPx(), cap = StrokeCap.Round))
         drawPath(part, GD.onMedia, style = Stroke(line, cap = StrokeCap.Round))
+    }
+}
+
+/**
+ * 找摄像头挖孔，适配各机型：
+ * 1. Android 12+ 优先用系统给的真实挖孔轮廓 cutoutPath（厂商按自家屏幕填，最准）；
+ * 2. 退回 boundingRects：小圆孔 / 双摄药丸 / 横屏时侧边竖药丸都认；
+ *    有些机型把整条状态栏横带报成挖孔，这时取横带中间一个方块（居中挖孔机型最多）；
+ * 3. 都拿不到（屏下摄像头、无挖孔）返回 null，调用方画在屏顶居中。
+ */
+object CameraCutout {
+    fun find(view: android.view.View, dp: Float): RectF? {
+        val c = view.rootWindowInsets?.displayCutout ?: return null
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            c.cutoutPath?.let { path ->
+                val b = RectF(); path.computeBounds(b, true)
+                if (!b.isEmpty && plausible(b, dp)) return b
+            }
+        }
+        for (r in c.boundingRects) {
+            val b = RectF(r)
+            if (plausible(b, dp)) return b
+            val w = b.width() / dp; val h = b.height() / dp
+            if (w > h * 4 && h in 16f..60f) {
+                val s = b.height() * 0.62f
+                return RectF(b.centerX() - s / 2, b.centerY() - s / 2, b.centerX() + s / 2, b.centerY() + s / 2)
+            }
+        }
+        return null
+    }
+
+    /** 小圆孔、横药丸、竖药丸算；整条刘海不算 */
+    private fun plausible(b: RectF, dp: Float): Boolean {
+        val w = b.width() / dp; val h = b.height() / dp
+        return (w in 6f..70f && h in 6f..70f) ||
+            (w > h * 1.6f && w <= 140f && h in 6f..50f) ||
+            (h > w * 1.6f && h <= 140f && w in 6f..50f)
     }
 }
 
