@@ -49,6 +49,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlin.math.min
 import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.player.PlayerHolder
 
@@ -59,8 +69,6 @@ object Rail {
     val itemSpacing = 9.dp
     val groupSpacing = 12.dp
     val side = 12.dp
-    /** 栏底到屏幕下沿：给进度条留的 36 + 最少 18 的底边 */
-    val bottom = 54.dp
 }
 
 private val labelShadow = Shadow(Color(0x73000000), Offset(0f, 1f), 3f)
@@ -73,58 +81,74 @@ fun GlassCircle(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     ) { Icon(icon, contentDescription = label, tint = GD.onMedia, modifier = Modifier.size(24.dp)) }
 }
 
+/** 底部 TikTok 一排（同 iOS DYTikTokBar）：图标 21.5 / 框 28 / 数字 14 / 图文距 5 / 行高 40 / 离上面剧名 12 */
+object BottomBar {
+    val glyph = 21.5.dp
+    val iconBox = 28.dp
+    val number = 14.sp
+    val iconTextGap = 5.dp
+    val rowHeight = 40.dp
+    val gapAboveBar = 12.dp
+    val side = 12.dp
+}
+
+/** 底排离窗口下沿：max(系统底边 − 12, 12)（同 iOS） */
+@Composable
+fun bottomBarInset(): Dp {
+    val nav = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    return maxOf(nav - 12.dp, 12.dp)
+}
+
 /**
- * 整屏画面上的菜单：右下是返回键 + 玻璃胶囊（点赞 / 评论 / 收藏 / 沉浸式）+「更多」，最底下一条进度。
- * 右侧栏只放这几样，新功能都进「更多」。
+ * 整屏画面上的菜单（同 iOS DouDuo TikTok 概念版）：没有右侧栏、没有返回键、没有底部进度条；
+ * 点赞 · 评论 · 收藏 · 选集一排贴底，右边（或左边）只给下胶囊让位，进度画在胶囊玻璃边上。
  */
 @Composable
-fun PlayerChrome(ui: PlayerUi, onBack: () -> Unit) {
-    val posture = LocalPosture.current
-    // 窗口矮（直板机横过来）时整栏等比缩小，不顶出屏幕
-    val scale = ((posture.height.value - 96f) / 330f).coerceIn(0.6f, 1f)
+fun PlayerChrome(ui: PlayerUi, onEpisodes: () -> Unit) {
+    val left = NavPrefs.left
     Box(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = Rail.side, bottom = Rail.bottom)
-                .graphicsLayer { scaleX = scale; scaleY = scale; transformOrigin = TransformOrigin(1f, 1f) },
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(Rail.groupSpacing),
+        Row(
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .padding(start = if (left) navReserve(true, insideSafe = true) else BottomBar.side, end = if (left) BottomBar.side else navReserve(false, insideSafe = true))
+                .padding(bottom = bottomBarInset())
+                .semantics { contentDescription = if (ui.favorite) "已收藏" else "未收藏" },
         ) {
-            GlassCircle(Icons.Filled.ChevronLeft, "返回", onClick = onBack)
-            Column(
-                Modifier.width(Rail.width).clip(CircleShape).background(GD.glass).border(0.5.dp, GD.glassStroke, CircleShape).padding(vertical = 8.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(Rail.itemSpacing),
-            ) {
-                RailItem(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (ui.liked) "已点赞" else "点赞", tint = if (ui.liked) GD.accent else GD.onMedia, text = ui.likeCount?.let { ui.likeLabel }) { ui.toggleLike() }
-                RailItem(Icons.Outlined.Sms, "评论", text = ui.commentCount?.takeIf { it > 0 }?.let { ui.commentLabel }) { ui.comments = true }
-                RailItem(if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (ui.favorite) "已收藏" else "收藏", tint = if (ui.favorite) GD.warning else GD.onMedia) { ui.toggleFavorite() }
-                RailItem(Icons.Filled.CloseFullscreen, "沉浸式", text = "沉浸式", glyph = Rail.glyph * 0.72f) { ui.toggleImmersive() }
-            }
-            GlassCircle(Icons.Filled.MoreHoriz, "更多") { ui.more = true }
+            val item = ui.holder.current
+            BarButton(Icons.Filled.Favorite, ui.likeLabel, if (ui.liked) GD.accent else GD.onMedia, if (ui.liked) "已点赞" else "点赞") { ui.toggleLike() }
+            BarButton(Icons.Filled.Sms, ui.commentLabel, GD.onMedia, "评论", scale = min(121f / 132, 108f / 120)) { ui.comments = true }
+            BarButton(Icons.Filled.Star, if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) GD.warning else GD.onMedia, "收藏", scale = min(121f / 128, 108f / 123)) { ui.toggleFavorite() }
+            BarButton(Icons.Filled.Layers, item?.let { "第${it.number}集" } ?: "选集", GD.onMedia, "选集", onClick = onEpisodes)
         }
-        Progress(ui, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(start = 16.dp, end = 16.dp, bottom = 4.dp).fillMaxWidth().height(24.dp))
     }
 }
 
+/** 底排一格：图标左、数字右，四格等宽、内容靠左 */
 @Composable
-private fun RailItem(icon: ImageVector, label: String, tint: Color = GD.onMedia, text: String? = null, glyph: Dp = Rail.glyph, onClick: () -> Unit) {
-    Column(
-        Modifier.width(Rail.width).clip(RoundedCornerShape(GD.radius)).clickable(onClick = onClick),
-        horizontalAlignment = Alignment.CenterHorizontally,
+private fun RowScope.BarButton(icon: ImageVector, text: String, tint: Color, name: String, scale: Float = 1f, onClick: () -> Unit) {
+    Row(
+        Modifier.weight(1f).height(BottomBar.rowHeight).clip(RoundedCornerShape(GD.radius)).clickable(onClick = onClick)
+            .semantics { contentDescription = "$name，$text" },
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BottomBar.iconTextGap),
     ) {
-        Box(Modifier.size(34.dp), contentAlignment = Alignment.Center) { Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(glyph)) }
-        if (text != null) Text(text, color = GD.onMedia2, fontSize = 10.sp, maxLines = 1)
+        Box(Modifier.size(BottomBar.iconBox), contentAlignment = Alignment.Center) {
+            Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(BottomBar.glyph * scale))
+        }
+        Text(text, color = GD.onMedia, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = BottomBar.number, fontWeight = FontWeight.SemiBold, shadow = labelShadow))
     }
 }
 
-/** 左下角的剧名、集数、简介（跟着这一屏一起滑走）。 */
+/** 底排上面的剧名、集数、简介（跟着这一屏一起滑走）。 */
 @Composable
 fun PageInfo(item: PlayItem, series: Boolean) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth().navigationBarsPadding()
-                .padding(start = 16.dp, end = Rail.side + Rail.width + 16.dp, bottom = Rail.bottom),
+            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+                .padding(
+                    start = if (NavPrefs.left) navReserve(true, insideSafe = true) else BottomBar.side,
+                    end = if (NavPrefs.left) BottomBar.side else navReserve(false, insideSafe = true),
+                    bottom = bottomBarInset() + BottomBar.rowHeight + BottomBar.gapAboveBar,
+                ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(item.title, color = GD.onMedia, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, shadow = labelShadow))

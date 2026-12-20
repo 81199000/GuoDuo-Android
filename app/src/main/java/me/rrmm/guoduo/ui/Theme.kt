@@ -40,6 +40,26 @@ object GD {
     val settingRed = Color(0xFFFF453A)
     val settingBlue = Color(0xFF0A84FF)
     val toggleOn = Color(0xFF30D158)
+    /** 下胶囊可选底色（同 iOS DYNavTint，取系统色的夜晚值） */
+    val navBlack = Color(0xFF000000)
+    val navWhite = Color(0xFFFFFFFF)
+    val navGray = Color(0xFF8E8E93)
+    val navRed = Color(0xFFFF453A)
+    val navOrange = Color(0xFFFF9F0A)
+    val navYellow = Color(0xFFFFD60A)
+    val navGreen = Color(0xFF30D158)
+    val navMint = Color(0xFF63E6E2)
+    val navBlue = Color(0xFF0A84FF)
+    val navIndigo = Color(0xFF5E5CE6)
+    val navPurple = Color(0xFFBF5AF2)
+    val navPink = Color(0xFFFF375F)
+    val navCustom = Color(0xFF3A7BFF)
+    /** 胶囊玻璃边的彩虹进度（同 iOS HGRainbowCapsuleView：九个色相、饱和 0.45、亮度 1） */
+    val navRing: List<Color> = listOf(0f, 0.08f, 0.15f, 0.33f, 0.5f, 0.6f, 0.75f, 0.88f, 1f).map { Color.hsv((it % 1f) * 360f, 0.45f, 1f) }
+    /** 手势说明卡：底下压暗 + 卡片 */
+    val guideScrim = Color(0x8C000000)
+    val guideCard = Color(0xEB1C1C1F)
+    val guideIcon = Color(0x29FFFFFF)
     val radius = 10.dp
     val radiusSmall = 6.dp
 }

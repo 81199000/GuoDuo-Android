@@ -266,14 +266,24 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     /** 换清晰度：从当前位置重新取这一集 */
     fun reload() { current?.let { play(it, positionMs) } }
 
-    /** 切到后台：停；回来：接着之前的状态 */
+    /** 退后台时整个停掉了（不是听书 / 画中画）：回前台要重新 prepare */
+    private var stoppedInBackground = false
+
+    /**
+     * 切到后台：退出即关（同 iOS）——没开听书、也不在画中画就立刻停播并 stop()：
+     * 播放器回到 IDLE 会交还音频焦点、解码器也放掉，系统不会留「正在播放」；回来：接着之前的状态
+     */
     fun background(hidden: Boolean) {
         if (released) return
         if (hidden) {
             saveProgress()
-            // 听书模式开着、而且本来在放：声音接着放；否则照旧停
-            if (!(Listen.on && wantPlay)) player.playWhenReady = false
+            // 听书模式开着、而且本来在放：声音接着放；否则立刻停
+            if (!(Listen.on && wantPlay)) {
+                player.playWhenReady = false
+                if (!Listen.on) { player.stop(); stoppedInBackground = true }
+            }
         } else {
+            if (stoppedInBackground) { stoppedInBackground = false; player.prepare() }
             // 回前台：后台时在通知栏点过暂停 / 播放的话，以通知栏的结果为准
             wantPlay = if (Listen.on) player.playWhenReady else wantPlay
             player.playWhenReady = wantPlay
