@@ -705,10 +705,15 @@ fun PlayerPager(
             }
         }
     }
+    // 「更多」：胶囊旁边的对话框（同 iOS），盖在剧名/简介等所有图层上面；点外面任何地方收起
+    if (item != null && !tabletop && !pip) Box(Modifier.fillMaxSize()) {
+        NavMorePanel(ui.more && chrome, item.title, moreItems(ui, series, onDetail = { detail() }, onEpisodes = episodes, onBack = if (series) onBack else null)) { ui.more = false }
+    }
     // 手势说明：第一次进播放页 1.2 秒后弹一次
     GestureGuideHost(eligible = holder.firstFrame && !tabletop && !pip)
     }
-    if (ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.more = false; detail() }, onBack = if (series) ({ ui.more = false; onBack() }) else null)
+    // 清晰度 / 倍速 / 弹幕：从「更多」点进来，底部弹出对应选项（同 iOS openMoreSheet）
+    if (ui.sub != null && !ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.sub = null; detail() }, onBack = if (series) ({ ui.sub = null; onBack() }) else null)
     if (ui.cast && !tabletop && !pip) CastSheet(ui)
 }
 

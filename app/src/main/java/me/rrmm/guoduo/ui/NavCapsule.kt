@@ -63,6 +63,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
@@ -512,6 +513,111 @@ object CameraCutout {
         return (w in 6f..70f && h in 6f..70f) ||
             (w > h * 1.6f && w <= 140f && h in 6f..50f) ||
             (h > w * 1.6f && h <= 140f && w in 6f..50f)
+    }
+}
+
+// MARK: - 「更多」玻璃对话框（同 iOS HGNavCapsule.panel：三列图标格，尖角指向「更多」那格）
+
+class NavMoreItem(val id: String, val title: String, val icon: ImageVector, val on: Boolean? = null, val closes: Boolean = true, val action: () -> Unit)
+
+/** 漫画对话框：圆角矩形 + 贴胶囊那一侧一个弯尖角（同 iOS DYSpeechBubble） */
+class SpeechBubble(private val radius: Float, private val tail: Float, private val tailBottom: Float, private val tailOnStart: Boolean) : androidx.compose.ui.graphics.Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: androidx.compose.ui.unit.Density): androidx.compose.ui.graphics.Outline {
+        val r0 = radius * density.density; val tl = tail * density.density; val tb = tailBottom * density.density
+        val bw = size.width - tl
+        val r = minOf(r0, size.height / 2, bw / 2)
+        val half = 10 * density.density
+        val cy = (size.height - tb).coerceIn(r + half, size.height - r - half)
+        val p = Path()
+        // 先按尖角在右画，再按需要镜像
+        p.moveTo(r, 0f)
+        p.lineTo(bw - r, 0f)
+        p.arcTo(androidx.compose.ui.geometry.Rect(bw - 2 * r, 0f, bw, 2 * r), -90f, 90f, false)
+        p.lineTo(bw, cy - half)
+        p.quadraticTo(bw + tl * 0.45f, cy - 2 * density.density, size.width, cy + 3 * density.density)
+        p.quadraticTo(bw + tl * 0.35f, cy + half - density.density, bw, cy + half)
+        p.lineTo(bw, size.height - r)
+        p.arcTo(androidx.compose.ui.geometry.Rect(bw - 2 * r, size.height - 2 * r, bw, size.height), 0f, 90f, false)
+        p.lineTo(r, size.height)
+        p.arcTo(androidx.compose.ui.geometry.Rect(0f, size.height - 2 * r, 2 * r, size.height), 90f, 90f, false)
+        p.lineTo(0f, r)
+        p.arcTo(androidx.compose.ui.geometry.Rect(0f, 0f, 2 * r, 2 * r), 180f, 90f, false)
+        p.close()
+        if (tailOnStart) {
+            val m = androidx.compose.ui.graphics.Matrix(); m.scale(-1f, 1f); m.translate(-size.width, 0f)
+            p.transform(m)
+        }
+        return androidx.compose.ui.graphics.Outline.Generic(p)
+    }
+}
+
+object NavMore {
+    val tile = 70.dp
+    const val TAIL = 12f
+    const val TAIL_BOTTOM = 34f
+}
+
+/**
+ * 播放页「更多」：从胶囊旁边弹出的玻璃对话框（不是底部抽屉），同 iOS。
+ * 点菜单以外任何地方都收起（整屏透明垫子接点击）。
+ */
+@Composable
+fun BoxScope.NavMorePanel(open: Boolean, title: String, items: List<NavMoreItem>, onClose: () -> Unit) {
+    val left = NavPrefs.left
+    // 透明垫子：点菜单外面任何地方 = 收起（只吃这一下，不传给视频）
+    if (open) Box(
+        Modifier.matchParentSize()
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null, onClick = onClose)
+            .semantics { contentDescription = "收起更多" },
+    )
+    val side = navCenterFromEdge(left) + NavMetrics.width / 2 + 4.dp
+    val bottom = navBottom() + NavMetrics.padding + NavMetrics.itemHeight / 2 - NavMore.TAIL_BOTTOM.dp
+    androidx.compose.animation.AnimatedVisibility(
+        open,
+        Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd)
+            .padding(start = if (left) side else 0.dp, end = if (left) 0.dp else side, bottom = bottom.coerceAtLeast(0.dp)),
+        enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.55f, stiffness = 420f), 0.1f, TransformOrigin(if (left) 0f else 1f, 1f)) + fadeIn(),
+        exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(160), 0.3f, TransformOrigin(if (left) 0f else 1f, 1f)) + fadeOut(),
+    ) {
+        val shape = SpeechBubble(26f, NavMore.TAIL, NavMore.TAIL_BOTTOM, tailOnStart = left)
+        Column(
+            Modifier.width(NavMore.tile * 3 + 6.dp * 2 + 28.dp + NavMore.TAIL.dp)
+                .clip(shape).background(androidx.compose.ui.graphics.Color(0xFF17171A)).border(0.5.dp, GD.glassStroke, shape)
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { }   // 面板里空白处不收
+                .padding(14.dp)
+                .padding(start = if (left) NavMore.TAIL.dp else 0.dp, end = if (left) 0.dp else NavMore.TAIL.dp)
+                .semantics { contentDescription = "更多菜单" },
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = GD.onMedia, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
+                Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "收起" }, contentAlignment = Alignment.Center) {
+                    Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = null, tint = GD.onMedia.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                }
+            }
+            items.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    row.forEach { item -> MoreTile(item, onClose) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MoreTile(item: NavMoreItem, onClose: () -> Unit) {
+    val on = item.on == true
+    Column(
+        Modifier.width(NavMore.tile).height(74.dp).clip(RoundedCornerShape(14.dp))
+            .clickable { if (item.closes) onClose(); item.action() }
+            .semantics { contentDescription = item.title },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        Box(Modifier.size(46.dp).clip(CircleShape).background(if (on) GD.accent.copy(alpha = 0.22f) else GD.onMedia.copy(alpha = 0.1f)), contentAlignment = Alignment.Center) {
+            Icon(item.icon, contentDescription = null, tint = if (on) GD.accent else GD.onMedia, modifier = Modifier.size(22.dp))
+        }
+        Text(item.title, color = GD.onMedia.copy(alpha = if (on) 1f else 0.85f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
 }
 

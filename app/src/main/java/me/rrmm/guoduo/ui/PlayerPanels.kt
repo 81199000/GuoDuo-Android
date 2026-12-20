@@ -219,6 +219,23 @@ private fun Pill(text: String, on: Boolean, modifier: Modifier, onClick: () -> U
 fun qualityLabel(ui: PlayerUi): String = if (ui.quality == "auto") "清晰度" else ui.holder.definition.ifEmpty { ui.quality }.uppercase()
 fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else rateText(ui.holder.rate)
 
+// MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
+
+fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit, onBack: (() -> Unit)?): List<NavMoreItem> = buildList {
+    add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
+    add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
+    add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
+    add(NavMoreItem("tv", "投到电视", Icons.Filled.Tv) { ui.openCast() })
+    add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
+    add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f) { ui.sub = MoreSub.Rate })
+    add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on) { ui.sub = MoreSub.Danmaku })
+    if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
+    add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
+    add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
+    if (onBack != null) add(NavMoreItem("back", "返回", Icons.Filled.ChevronLeft, action = onBack))
+    @Suppress("UNUSED_EXPRESSION") onDetail
+}
+
 // MARK: 「更多」面板
 
 @Composable
