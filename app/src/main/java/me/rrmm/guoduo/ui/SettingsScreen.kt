@@ -2,6 +2,7 @@ package me.rrmm.guoduo.ui
 
 import me.rrmm.guoduo.player.Listen
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Dashboard
 import me.rrmm.guoduo.update.Updater
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Download
@@ -128,6 +129,11 @@ fun SettingsScreen() {
             item {
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                     Text("设置", color = GD.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    Group("首页") {
+                        SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页样式", if (HomeStyle.shelf) "影碟盒架：左右翻盒子，点盒子直接播" else null) {
+                            MenuValue(listOf("奈飞", "专辑"), if (HomeStyle.shelf) 1 else 0) { HomeStyle.set(it == 1) }
+                        }
+                    }
                     Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑进剧集详情。") {
                         SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
                             Box {

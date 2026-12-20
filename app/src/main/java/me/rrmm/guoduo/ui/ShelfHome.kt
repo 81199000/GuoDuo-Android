@@ -1,0 +1,1017 @@
+@file:androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package me.rrmm.guoduo.ui
+
+import android.content.Context
+import android.view.TextureView
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.AutoFixHigh
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.filled.PlayDisabled
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SmartDisplay
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import coil.compose.rememberAsyncImagePainter
+import coil.request.ImageRequest
+import ink.pengfei.lvguo.App
+import ink.pengfei.lvguo.img.ImageUrls
+import ink.pengfei.lvguo.net.RedFruitUserAgent
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import me.rrmm.guoduo.R
+import me.rrmm.guoduo.data.Api
+import me.rrmm.guoduo.data.PlayItem
+import me.rrmm.guoduo.data.SeriesRef
+import me.rrmm.guoduo.data.ref
+import me.rrmm.guoduo.player.MediaCache
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/*
+ * 专辑首页（同 iOS HGShelfHome）：黑玻璃台面 + 一排竖长方形「影碟盒」，中间那盒正对、两侧斜排露书脊，台面上有倒影；
+ * 左右拖翻盒子，点盒子直接播放（续播按断点）。底部一颗玻璃胶囊 = 当前分类：横拖换分类，点开列出全部。
+ * 停稳 2 秒盒面上放这部剧的片段（出声 / 自动播放两颗钮在胶囊左边）。
+ */
+
+/** 首页样式：奈飞式（默认）/ 专辑。设置里切，切了首页立刻换 */
+object HomeStyle {
+    const val KEY = "home.style"
+    var shelf by mutableStateOf(App.prefs().getString(KEY, "netflix") == "shelf")
+        private set
+    fun set(shelf: Boolean) {
+        this.shelf = shelf
+        App.prefs().edit().putString(KEY, if (shelf) "shelf" else "netflix").apply()
+    }
+}
+
+/** 架子上的一盒 */
+private data class ShelfItem(
+    val ref: SeriesRef,
+    val intro: String,
+    /** 第二行：继续观看「看到第3集 / 共80集」，榜单用题材 / 集数 */
+    val subtitle: String,
+    val plays: Long = 0,
+    val tags: List<String> = emptyList(),
+    /** 继续观看的断点（有就按它续播） */
+    val resumeIndex: Int? = null,
+    val resumeMs: Long = 0,
+) { val id get() = ref.id }
+
+private sealed interface ShelfKind {
+    data object Continue : ShelfKind
+    data object Favorites : ShelfKind
+    data class Rank(val zone: String, val board: String) : ShelfKind { val key get() = "$zone|$board" }
+}
+
+private class ShelfCategory(val id: String, val title: String, val icon: ImageVector, val kind: ShelfKind)
+
+private val categories = listOf(
+    ShelfCategory("continue", "继续观看", Icons.Filled.PlayCircle, ShelfKind.Continue),
+    ShelfCategory("favorites", "我的追剧", Icons.Filled.Favorite, ShelfKind.Favorites),
+    ShelfCategory("hot", "今日热播", Icons.Filled.LocalFireDepartment, ShelfKind.Rank("all", "ranklist_hot_play_sc")),
+    ShelfCategory("foryou", "为你推荐", Icons.Filled.AutoAwesome, ShelfKind.Rank("all", "ranklist_hot_sc")),
+    ShelfCategory("new", "新剧上线", Icons.Filled.Movie, ShelfKind.Rank("all", "ranklist_new_rank_sc")),
+    ShelfCategory("must", "口碑必看", Icons.Filled.Star, ShelfKind.Rank("all", "ranklist_must_watch")),
+    ShelfCategory("search", "大家都在搜", Icons.Filled.Search, ShelfKind.Rank("all", "ranklist_hot_search_sc")),
+    ShelfCategory("chase", "正在追更", Icons.Filled.Update, ShelfKind.Rank("all", "ranklist_chase_update")),
+    ShelfCategory("human", "真人剧热播", Icons.Filled.Groups, ShelfKind.Rank("human", "human_hot_play")),
+    ShelfCategory("comic", "漫剧推荐", Icons.Filled.Palette, ShelfKind.Rank("comic_series_rank", "comic_series_hot_rank")),
+    ShelfCategory("ai", "AI剧推荐", Icons.Filled.AutoFixHigh, ShelfKind.Rank("ai_playlet", "ai_playlet_hot_sc")),
+    ShelfCategory("season", "系列剧新季", Icons.Filled.Layers, ShelfKind.Rank("series_album", "series_album_new_rank")),
+    ShelfCategory("followed", "收藏最多", Icons.Filled.Bookmark, ShelfKind.Rank("all", "ranklist_followed")),
+    ShelfCategory("prestige", "臻果精选", Icons.Filled.WorkspacePremium, ShelfKind.Rank("all", "ranklist_prestige")),
+)
+
+/** 盒子下面的统计 / 标签 / 主演（详情接口取，按剧缓存） */
+private data class ShelfInfo(val heat: String, val plays: Long, val tags: List<String>, val actors: List<String>, val intro: String)
+private data class ShelfSeason(val id: String, val title: String, val cover: String, val number: Int)
+
+/** 右下竖胶囊（另一张卡做的全局主菜单）：贴物理边 6、宽 50、离底 34。各段内容按它留位 */
+private object NavCapsule {
+    val edge = 6.dp
+    val width = 50.dp
+    val bottom = 34.dp
+    /** 内容要让出的宽度：胶囊外沿 + 8 的缝 */
+    val reserve = edge + width + 8.dp
+}
+
+private val brush = FontFamily(Font(R.font.mashanzheng))
+private val goldBrush = Brush.verticalGradient(listOf(GD.shelfGoldLight, GD.shelfGold, GD.shelfGoldDark))
+private val white = GD.onMedia
+
+// MARK: - 几何（竖长方形盒子版 CD 架，数值同 iOS HGShelfGeometry；单位 px）
+
+private class ShelfGeo(val w: Float, val h: Float, val cx: Float, val cy: Float, val reach: Int, private val dp: Float) {
+    companion object {
+        const val SIDE = 60.0
+        const val FIRST = 0.82f
+        const val STEP = 0.27f
+        const val PERSP = 0.22f
+        const val DEPTH = 0.085f
+        /** 倒影露出来的那截（按盒高算） */
+        const val REFL = 0.3f
+
+        private fun reach(regionW: Float, w: Float) = max(2, ceil((regionW / 2 / w - FIRST) / STEP).toInt() + 2)
+
+        /** 从底部胶囊往上排：胶囊 → 片名区 → 倒影 → 盒子 */
+        fun normal(W: Float, H: Float, top: Float, bottom: Float, captionH: Float, dp: Float): ShelfGeo {
+            val avail = H - top - bottom - captionH
+            val h = max(120 * dp, minOf(avail / (1 + REFL), H * 0.56f, W * 0.56f / 0.75f))
+            val w = h * 0.75f
+            val boxBottom = H - bottom - captionH - h * REFL
+            return ShelfGeo(w, h, W / 2, boxBottom - h / 2, reach(W, w), dp)
+        }
+
+        /** 半折叠：盒底压在折痕上沿，盒子撑满上半屏，倒影落到下半屏 */
+        fun fold(W: Float, top: Float, boxBottom: Float, dp: Float): ShelfGeo {
+            val h = max(120 * dp, min(boxBottom - top, W * 0.62f / 0.75f))
+            val w = h * 0.75f
+            return ShelfGeo(w, h, W / 2, boxBottom - h / 2, reach(W, w), dp)
+        }
+
+        /** 横屏矮屏：盒子放左边一块的正中，撑满屏高，右边留给信息栏 */
+        fun wide(regionX: Float, regionW: Float, top: Float, bottom: Float, H: Float, dp: Float): ShelfGeo {
+            val h = max(120 * dp, min((H - top - bottom) / (1 + REFL * 0.4f), regionW * 0.62f / 0.75f))
+            val w = h * 0.75f
+            return ShelfGeo(w, h, regionX + regionW / 2, top + h / 2, reach(regionW, w), dp)
+        }
+    }
+
+    val thickness get() = max(5 * dp, w * DEPTH)
+    /** 手指走多远挪一盒 */
+    val pitch get() = max(40 * dp, w * 0.55f)
+    val top get() = cy - h / 2
+    val bottom get() = cy + h / 2
+
+    fun x(d: Float): Float {
+        val near = d.coerceIn(-1f, 1f)
+        // 离中间越近挪得越慢（1.3 次方）：翻页全程盒子互不相碰
+        val ease = abs(near).pow(1.3f) * (if (near < 0) -1 else 1)
+        return (ease * FIRST + (d - near) * STEP) * w
+    }
+
+    fun angle(d: Float): Double {
+        val near = d.coerceIn(-1f, 1f)
+        val t = min(1f, abs(near) / 0.4f)
+        val ease = t * t * (3 - 2 * t)
+        val centered = 1 - abs(near)
+        // 中间那盒微微侧一点，露出一丝盒子厚度
+        val rest = -12.0 * centered * centered
+        return -(if (near < 0) -ease else ease) * SIDE + rest
+    }
+
+    fun dimming(d: Float): Float { val a = abs(d); return min(0.45f, min(1f, a) * 0.12f + max(0f, a - 1) * 0.05f) }
+    fun spineFacing(d: Float): Float = abs(sin(angle(d) * PI / 180)).toFloat()
+
+    /** 盒子本地 3D 点（以盒心为原点，z 朝观众）→ 屏幕：先绕竖轴转 angle，再按 m34 = -0.22 / w 透视（同 iOS） */
+    fun project(d: Float, x: Float, y: Float, z: Float): Offset {
+        val a = angle(d) * PI / 180
+        val c = cos(a).toFloat(); val s = sin(a).toFloat()
+        val xr = x * c + z * s
+        val zr = -x * s + z * c
+        val wh = 1 - PERSP * zr / w
+        return Offset(cx + x(d) + xr / wh, cy + y / wh)
+    }
+
+    fun visible(position: Float, count: Int): IntRange {
+        if (count <= 0) return IntRange.EMPTY
+        val c = position.roundToInt().coerceIn(0, count - 1)
+        return max(0, c - reach)..min(count - 1, c + reach)
+    }
+}
+
+// MARK: - 停稳 2 秒的盒面片段
+
+private object ShelfPreview {
+    private var player: ExoPlayer? = null
+    private var job: Job? = null
+    private val scope = MainScope()
+    var id by mutableStateOf<String?>(null)
+        private set
+    var ready by mutableStateOf(false)
+        private set
+
+    private fun player(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
+        .build().also { p ->
+            p.repeatMode = Player.REPEAT_MODE_ONE   // 放完从头再来，盒面上一直有画面
+            p.addListener(object : Player.Listener { override fun onRenderedFirstFrame() { ready = true } })
+            player = p
+        }
+
+    fun cancel() {
+        job?.cancel(); job = null
+        player?.stop(); player?.clearMediaItems()
+        id = null; ready = false
+    }
+
+    fun setMuted(muted: Boolean) { player?.volume = if (muted) 0f else 1f }
+
+    fun start(context: Context, it: ShelfItem, muted: Boolean) {
+        cancel()
+        job = scope.launch {
+            try {
+                val (index, at) = startPoint(it)
+                val d = Api.detail(it.id)
+                if (d.episodes.isEmpty()) return@launch
+                val i = index.coerceIn(0, d.episodes.lastIndex)
+                val ep = d.episodes[i]
+                val source = Api.source(PlayItem(it.id, it.ref.title, it.ref.cover, i, ep.index, ep.vid, d.episodes.size, track = false))
+                val p = player(context)
+                p.setMediaItem(MediaItem.fromUri(source.url))
+                p.volume = if (muted) 0f else 1f
+                p.prepare()
+                if (at > 3000) p.seekTo(at)
+                p.playWhenReady = true
+                id = it.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                android.util.Log.i("GuoDuo", "盒面片段没放成：${e.message}")
+            }
+        }
+    }
+
+    fun attach(v: TextureView) { player?.setVideoTextureView(v) }
+    fun detach(v: TextureView) { player?.clearVideoTextureView(v) }
+
+    /** 从哪集哪毫秒放：继续观看按断点；其余按本机进度，没有就第 1 集开头 */
+    suspend fun startPoint(it: ShelfItem): Pair<Int, Long> {
+        if (it.resumeIndex != null) return it.resumeIndex to it.resumeMs
+        val seen = try { Api.watched(it.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+        return (seen?.episodeIndex?.coerceAtLeast(0) ?: 0) to (seen?.resumeMs() ?: 0L)
+    }
+}
+
+// MARK: - 首页
+
+private val infos = mutableStateMapOf<String, ShelfInfo>()
+private val seasons = mutableStateMapOf<String, List<ShelfSeason>>()
+
+@Composable
+fun ShelfHome() {
+    val nav = LocalNav.current
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val dp = density.density
+    val scope = rememberCoroutineScope()
+    val model = HomeModel
+    val prefs = remember { App.prefs() }
+    var categoryId by remember { mutableStateOf(prefs.getString("shelf.category", "") ?: "") }
+    var sound by remember { mutableStateOf(prefs.getBoolean("shelf.sound", true)) }
+    var autoplay by remember { mutableStateOf(prefs.getBoolean("shelf.autoplay", true)) }
+    var dockOpen by remember { mutableStateOf(false) }
+    var tint by remember { mutableStateOf<Color?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var dragging by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    val position = remember { Animatable(0f) }
+
+    LaunchedEffect(Unit) { model.loadShelves(); loaded = true }
+
+    // 没选过：有观看记录先给继续观看，没有给今日热播
+    val category = categories.firstOrNull { it.id == categoryId } ?: if (model.history.isEmpty()) categories[2] else categories[0]
+    val categoryIndex = categories.indexOf(category)
+    fun itemsFor(c: ShelfCategory): List<ShelfItem>? = when (val k = c.kind) {
+        ShelfKind.Continue -> if (!loaded) null else model.history.take(30).map { h ->
+            val ep = h.episodeIndex.coerceAtLeast(0) + 1
+            ShelfItem(h.ref(), "", if (h.episodeCount > 0) "看到第${ep}集 / 共${h.episodeCount}集" else "看到第${ep}集",
+                resumeIndex = h.episodeIndex.coerceAtLeast(0), resumeMs = h.resumeMs())
+        }
+        ShelfKind.Favorites -> if (!loaded) null else model.favorites.map { f ->
+            ShelfItem(f.ref(), "", if (f.episodeIndex >= 0 && f.lastEpisode > 0) "看到第${f.episodeIndex + 1}集" else if (f.episodeCount > 0) "共${f.episodeCount}集" else "追剧中")
+        }
+        is ShelfKind.Rank -> model.rows[k.key]?.map { s ->
+            val tags = (s.category ?: "").split(Regex("[,，/、· ]+")).filter { it.isNotBlank() }.take(2)
+            ShelfItem(s.ref(), s.intro ?: "", tags.joinToString(" · ").ifEmpty { if (s.episodeCount > 0) "共${s.episodeCount}集" else "" }, s.playCount, tags)
+        }
+    }
+    val items = itemsFor(category)
+    val count = items?.size ?: 0
+    val selected = if (count == 0) 0 else position.value.roundToInt().coerceIn(0, count - 1)
+    val current = items?.getOrNull(selected)
+    val settledId = if (dragging || position.isRunning) null else current?.id
+
+    fun pick(id: String) {
+        categoryId = id; prefs.edit().putString("shelf.category", id).apply()
+        ShelfPreview.cancel()
+        scope.launch { position.snapTo(0f) }
+    }
+    fun preloadHeads(all: Boolean) {
+        val n = categories.size
+        val pickList = if (all) categories else listOf(categories[(categoryIndex + 1) % n], categories[(categoryIndex + n - 1) % n])
+        pickList.forEach { c -> (c.kind as? ShelfKind.Rank)?.let { k -> if (model.rows[k.key] == null) scope.launch { model.load(k.zone, k.board) } } }
+    }
+    fun setDock(open: Boolean) { if (open) preloadHeads(true); dockOpen = open }
+    fun play(it: ShelfItem) {
+        if (busy) return
+        busy = true
+        ShelfPreview.cancel()
+        scope.launch {
+            try { val (i, at) = ShelfPreview.startPoint(it); nav.play(it.ref, i, at) } finally { busy = false }
+        }
+    }
+
+    LaunchedEffect(category.id) {
+        (category.kind as? ShelfKind.Rank)?.let { model.load(it.zone, it.board) }
+        preloadHeads(false)
+    }
+    // 翻到离架尾还剩 6 盒时接着拉下一页（榜单分类）
+    LaunchedEffect(selected, count, category.id) {
+        val k = category.kind as? ShelfKind.Rank ?: return@LaunchedEffect
+        if (count > 0 && selected >= count - 6 && model.hasMore(k.zone, k.board)) model.loadMore(k.zone, k.board)
+    }
+    // 台面主色：连翻时只取停下来那盒
+    LaunchedEffect(current?.id) {
+        val c = current ?: return@LaunchedEffect
+        delay(120)
+        try { heroTint(context, c.ref.cover)?.let { tint = it } } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+    }
+    // 统计 / 选季：停稳才拉，拉过的不重拉
+    LaunchedEffect(settledId) {
+        val id = settledId ?: return@LaunchedEffect
+        delay(250)
+        if (infos[id] == null) try {
+            val d = Api.detail(id)
+            infos[id] = ShelfInfo(d.heatText, d.playCount, listOfNotNull(d.hotTag.takeIf { it.isNotEmpty() }), d.actors.toList(), d.intro)
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+        if (seasons[id] == null) try {
+            val list = Api.seasons(id).map { ShelfSeason(it.id, it.title, it.cover, it.number) }.sortedBy { it.number }
+            seasons[id] = list
+            list.forEach { s -> if (seasons[s.id] == null) seasons[s.id] = list }   // 同系列各季都记上
+        } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
+    }
+    // 停在一盒上 2 秒：盒面上放这部剧（续播的从断点放）
+    LaunchedEffect(settledId, autoplay, dockOpen) {
+        ShelfPreview.cancel()
+        val it = current
+        if (!autoplay || settledId == null || it == null || dockOpen) return@LaunchedEffect
+        delay(2000)
+        ShelfPreview.start(context, it, muted = !sound)
+    }
+    DisposableEffect(Unit) { onDispose { ShelfPreview.cancel() } }
+
+    val shade by animateColorAsState(tint ?: GD.surfaceHigh, tween(600), label = "shelfTint")
+    val posture = LocalPosture.current
+    val tabs = LocalTabInsets.current
+    var originY by remember { mutableStateOf(0f) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().onGloballyPositioned { originY = it.positionInWindow().y }) {
+        val W = maxWidth
+        val H = maxHeight
+        val statusTop = with(density) { WindowInsets.statusBars.getTop(this).toDp() }
+        val navBottom = with(density) { WindowInsets.navigationBars.getBottom(this).toDp() }
+        // 竖胶囊底边离屏底 34。全局竖胶囊还没合进来时（窄屏仍是底部横胶囊），分类胶囊垫到横胶囊上面，不叠在一起
+        val dockBottom = if (tabs.end == 0.dp && tabs.bottom > navBottom) max(NavCapsule.bottom.value, (tabs.bottom + 8.dp).value).dp else NavCapsule.bottom
+        val reserve = max(NavCapsule.reserve.value, tabs.end.value).dp
+        val dockH = 66.dp
+        val captionH = 116.dp
+        val headerH = 96.dp
+        val tallCaptionH = 46.dp
+
+        // 半折叠（桌面姿态，横折痕）：上半屏只放专辑，下半屏放信息 + 分类胶囊
+        val crease = posture.split?.takeIf { it.separating && !it.vertical }?.let { s ->
+            val shift = with(density) { originY.toDp() }
+            (s.start - shift) to (s.end - shift)
+        }?.takeIf { it.first > H * 0.2f && it.second < H * 0.85f }
+        // 直板机竖屏（细长）：片名 + 热度挪到盒子上方，盒子下面只放选季
+        val tall = crease == null && H / W > 1.75f
+        // 直板机横屏（矮屏）：左半屏大盒子，右半屏信息栏 + 分类胶囊
+        val wide = crease == null && W / H > 1.6f && H < 520.dp
+        val shelfW = W * 0.5f
+        val infoX = shelfW + 4.dp
+        val infoW = W - infoX - reserve
+        val top = max(statusTop.value, 20f).dp + 20.dp + (if (tall) headerH else 0.dp)
+        val g = when {
+            crease != null -> ShelfGeo.fold(W.value * dp, (max(statusTop.value, 20f) + 8) * dp, crease.first.value * dp, dp)
+            wide -> ShelfGeo.wide(0f, shelfW.value * dp, 18 * dp, 14 * dp, H.value * dp, dp)
+            else -> ShelfGeo.normal(W.value * dp, H.value * dp, top.value * dp, (dockBottom + dockH + 14.dp).value * dp, (if (tall) tallCaptionH else captionH).value * dp, dp)
+        }
+        fun px(v: Float) = (v / dp).dp
+
+        // 黑玻璃台面：近黑底 + 中间那盒封面主色当「玻璃里的光」，上沿极淡白光、底下压暗
+        Canvas(Modifier.fillMaxSize()) {
+            val r = max(size.width, size.height)
+            drawRect(GD.shelfBase)
+            drawRect(Brush.radialGradient(listOf(shade.copy(alpha = 0.55f), shade.copy(alpha = 0.16f), Color.Transparent), Offset(size.width * 0.5f, size.height * 0.22f), r * 0.75f))
+            drawRect(Brush.radialGradient(listOf(shade.copy(alpha = 0.2f), Color.Transparent), Offset(size.width * 0.5f, size.height * 1.05f), r * 0.6f))
+            drawRect(Brush.horizontalGradient(listOf(shade.copy(alpha = 0.12f), Color.Transparent, shade.copy(alpha = 0.12f))))
+            drawRect(Brush.verticalGradient(listOf(white.copy(alpha = 0.05f), Color.Transparent, GD.ink.copy(alpha = 0.3f))))
+        }
+
+        val dragMod = Modifier.pointerInput(count, g.pitch) {
+            val tracker = VelocityTracker()
+            var origin = 0f
+            var dx = 0f
+            detectHorizontalDragGestures(
+                onDragStart = { origin = position.value; dx = 0f; tracker.resetTracking(); dragging = true; ShelfPreview.cancel() },
+                onDragEnd = {
+                    dragging = false
+                    val n = max(1, count)
+                    // 预测落点只信一半，轻轻一甩不至于飞出去十几盒
+                    val v = tracker.calculateVelocity().x
+                    val end = dx + v * 0.25f * 0.5f
+                    val target = (origin - end / g.pitch).roundToInt().coerceIn(0, n - 1).toFloat()
+                    scope.launch { position.animateTo(target, spring(dampingRatio = 0.86f, stiffness = 190f)) }
+                },
+                onDragCancel = { dragging = false; scope.launch { position.animateTo(position.value.roundToInt().coerceIn(0, max(0, count - 1)).toFloat()) } },
+            ) { change, amount ->
+                dx += amount
+                tracker.addPosition(change.uptimeMillis, change.position)
+                val n = max(1, count).toFloat()
+                var p = origin - dx / g.pitch
+                // 越过两头带阻尼
+                if (p < 0) p *= 0.25f else if (p > n - 1) p = n - 1 + (p - n + 1) * 0.25f
+                scope.launch { position.snapTo(p) }
+            }
+        }
+        // 点盒子 = 直接播这一部（两侧的也一样）
+        val tapMod = Modifier.pointerInput(items, g.cx, g.cy, g.w) {
+            detectTapGestures { p ->
+                val list = items ?: return@detectTapGestures
+                if (dockOpen || list.isEmpty() || abs(p.y - g.cy) > g.h / 2 + 10 * dp) return@detectTapGestures
+                val base = selected.toFloat()
+                val best = g.visible(base, list.size).minByOrNull { abs(g.cx + g.x(it - base) - p.x) } ?: return@detectTapGestures
+                if (best != selected) scope.launch { position.animateTo(best.toFloat(), spring(dampingRatio = 0.86f, stiffness = 190f)) }
+                play(list[best])
+            }
+        }
+
+        Box(Modifier.fillMaxSize().then(dragMod).then(tapMod)) {
+            when {
+                items == null -> Box(Modifier.fillMaxWidth().height(px(g.bottom)), contentAlignment = Alignment.Center) {
+                    val err = (category.kind as? ShelfKind.Rank)?.let { model.failed[it.key] }
+                    if (err != null) Text("加载失败，点我重试\n$err", color = GD.text2, fontSize = 14.sp, textAlign = TextAlign.Center,
+                        modifier = Modifier.clickable { (category.kind as? ShelfKind.Rank)?.let { k -> scope.launch { model.load(k.zone, k.board, force = true) } } }.padding(24.dp))
+                    else CircularProgressIndicator(color = white, strokeWidth = 2.dp)
+                }
+                items.isEmpty() -> Column(Modifier.fillMaxWidth().height(px(g.bottom)), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(category.icon, contentDescription = null, tint = white.copy(alpha = 0.5f), modifier = Modifier.size(34.dp))
+                    Text(when (category.kind) { ShelfKind.Continue -> "还没有看过的剧"; ShelfKind.Favorites -> "还没有追的剧"; else -> "这一架暂时是空的" }, color = white.copy(alpha = 0.6f), fontSize = 14.sp)
+                }
+                else -> {
+                    ShelfStage(items, position.value, g, maskW = if (wide) (shelfW + 8.dp).value * dp else null)
+                    // 盒面片段：只给停稳的中间那盒，首帧出来才淡入
+                    val vid = ShelfPreview.id
+                    if (vid != null && vid == current?.id && !dragging) ShelfVideo(g, density)
+                    when {
+                        wide -> WidePanel(items[selected], infoX, infoW, H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
+                        crease != null -> FoldPanel(items[selected], W - 8.dp - reserve, crease.second + px(g.h * ShelfGeo.REFL * 0.3f), H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
+                        tall -> TallCaption(items[selected], g, W, reserve, top - headerH, headerH, tallCaptionH) { nav.open(it) }
+                        else -> Caption(items[selected], g, W, reserve, captionH) { nav.open(it) }
+                    }
+                }
+            }
+        }
+
+        // 拉开分类时整块压暗，点空白收起
+        AnimatedVisibility(dockOpen, enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.fillMaxSize().background(GD.ink.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, null) { setDock(false) })
+        }
+        // 分类胶囊：原长度，在「屏幕左边 → 竖胶囊左边缘」这段里居中，底边跟竖胶囊底边对齐；横屏放右栏底部、宽同右栏
+        val dockW = if (wide) infoW else max(220f, min((W - reserve * 2).value, 720f)).dp
+        val dockX = if (wide) infoX else (W - (reserve - 8.dp) - dockW) / 2
+        Dock(
+            category, categoryIndex, itemsFor(category)?.firstOrNull(), dockW, H, dockH, dockOpen, sound, autoplay,
+            onSound = { sound = !sound; prefs.edit().putBoolean("shelf.sound", sound).apply(); ShelfPreview.setMuted(!sound) },
+            onAutoplay = { autoplay = !autoplay; prefs.edit().putBoolean("shelf.autoplay", autoplay).apply(); if (!autoplay) ShelfPreview.cancel() },
+            onToggle = { setDock(!dockOpen) },
+            onStep = { step -> val n = categories.size; pick(categories[(categoryIndex + step + n) % n].id) },
+            onPick = { pick(it); setDock(false) },
+            modifier = Modifier.align(Alignment.BottomStart).offset(x = dockX).padding(bottom = dockBottom),
+        )
+    }
+}
+
+// MARK: - 台面上那排盒子（一块画布画完：封面 / 书脊 / 倒影都按同一套 3D 投影）
+
+@Composable
+private fun ShelfStage(items: List<ShelfItem>, position: Float, g: ShelfGeo, maskW: Float?) {
+    val context = LocalContext.current
+    val measurer = rememberTextMeasurer()
+    val range = g.visible(position, items.size)
+    val painters = HashMap<String, Painter>()
+    for (i in range) {
+        val it = items[i]
+        key(it.id) {
+            val req = remember(it.ref.cover) {
+                ImageRequest.Builder(context).data(ImageUrls.sized(ImageUrls.compatible(it.ref.cover), 480)?.takeIf { u -> u.isNotEmpty() })
+                    .addHeader("User-Agent", RedFruitUserAgent.app()).size(480, 640).build()
+            }
+            painters[it.id] = rememberAsyncImagePainter(req)
+        }
+    }
+    Canvas(Modifier.fillMaxSize().semantics { contentDescription = "专辑架：${items.getOrNull(position.roundToInt().coerceIn(0, items.size - 1))?.ref?.title ?: ""}" }) {
+        val layer = maskW != null
+        if (layer) drawContext.canvas.saveLayer(Rect(Offset.Zero, size), Paint())
+        // 远的先画，近的压上面（同 iOS zIndex = -|d| + d·1e-4）
+        val order = range.sortedBy { -abs(it - position) + (it - position) * 1e-4f }
+        for (i in order) {
+            val d = i - position
+            val it = items[i]
+            val painter = painters[it.id]
+            drawReflection(g, d, painter)
+            drawCover(g, d, painter, g.dimming(d))
+            if (g.spineFacing(d) > 0.035f) drawSpine(g, d, painter, it.ref.title, measurer)
+        }
+        // 横屏：两边的盒子只在左半块里，右端渐隐，不钻到信息栏底下
+        if (layer) {
+            drawRect(Brush.horizontalGradient(0f to GD.ink, 0.88f to GD.ink, 1f to Color.Transparent, startX = 0f, endX = maskW!!), blendMode = BlendMode.DstIn)
+            drawContext.canvas.restore()
+        }
+    }
+}
+
+/** 本地矩形 (0,0)-(lw,lh) → 屏幕四边形的透视矩阵（四点对四点） */
+private fun quad(lw: Float, lh: Float, p: List<Offset>): android.graphics.Matrix {
+    val m = android.graphics.Matrix()
+    m.setPolyToPoly(floatArrayOf(0f, 0f, lw, 0f, lw, lh, 0f, lh), 0, floatArrayOf(p[0].x, p[0].y, p[1].x, p[1].y, p[2].x, p[2].y, p[3].x, p[3].y), 0, 4)
+    return m
+}
+
+private inline fun DrawScope.inQuad(m: android.graphics.Matrix, block: DrawScope.() -> Unit) {
+    val c = drawContext.canvas.nativeCanvas
+    c.save(); c.concat(m); block(); c.restore()
+}
+
+private fun ShelfGeo.coverQuad(d: Float): List<Offset> =
+    listOf(project(d, -w / 2, -h / 2, 0f), project(d, w / 2, -h / 2, 0f), project(d, w / 2, h / 2, 0f), project(d, -w / 2, h / 2, 0f))
+
+/** 盒子正面：封面铺满 + 影碟盒的塑料感（左侧铰链条、斜向覆膜反光、细边） */
+private fun DrawScope.drawCover(g: ShelfGeo, d: Float, painter: Painter?, dim: Float) {
+    val w = g.w; val h = g.h; val dp = density
+    inQuad(quad(w, h, g.coverQuad(d))) { coverFace(w, h, dp, painter, dim) }
+}
+
+private fun DrawScope.coverFace(w: Float, h: Float, dp: Float, painter: Painter?, dim: Float) {
+    val clip = Path().apply { addRoundRect(RoundRect(0f, 0f, w, h, 3 * dp, 3 * dp)) }
+    clipPath(clip) {
+        drawRect(GD.shelfCase, size = Size(w, h))
+        if (painter != null) with(painter) { draw(Size(w, h)) }
+        // 铰链条：盒子左边一道压暗 + 一条高光
+        drawRect(Brush.horizontalGradient(listOf(GD.ink.copy(alpha = 0.45f), white.copy(alpha = 0.10f), GD.ink.copy(alpha = 0.12f), Color.Transparent), 0f, w * 0.075f), size = Size(w * 0.075f, h))
+        // 覆膜反光：左上一道斜光
+        drawRect(Brush.linearGradient(0f to white.copy(alpha = 0.20f), 0.35f to white.copy(alpha = 0.04f), 0.5f to Color.Transparent, 1f to GD.ink.copy(alpha = 0.12f), start = Offset.Zero, end = Offset(w, h)), size = Size(w, h))
+        if (dim > 0) drawRect(GD.ink.copy(alpha = dim), size = Size(w, h))
+    }
+    drawRoundRect(white.copy(alpha = 0.14f), size = Size(w, h), cornerRadius = androidx.compose.ui.geometry.CornerRadius(3 * dp), style = Stroke(0.7f * dp))
+}
+
+/** 黑玻璃台面上的倒影：同样的变形以盒底为轴上下翻过来，越往下越淡 */
+private fun DrawScope.drawReflection(g: ShelfGeo, d: Float, painter: Painter?) {
+    val axis = g.bottom + 1 * density
+    val q = g.coverQuad(d).map { Offset(it.x, 2 * axis - it.y) }
+    val top = axis
+    val bottom = axis + g.h * ShelfGeo.REFL
+    drawContext.canvas.saveLayer(Rect(0f, top - g.h * 0.2f, size.width, bottom + 2), Paint())
+    inQuad(quad(g.w, g.h, q)) { coverFace(g.w, g.h, density, painter, g.dimming(d)) }
+    drawRect(
+        Brush.verticalGradient(0f to GD.ink.copy(alpha = 0.5f), 0.4f to GD.ink.copy(alpha = 0.22f), 0.733f to GD.ink.copy(alpha = 0.06f), 1f to Color.Transparent, startY = top, endY = bottom),
+        topLeft = Offset(0f, top - g.h * 0.2f), size = Size(size.width, bottom - top + g.h * 0.2f + 2), blendMode = BlendMode.DstIn,
+    )
+    drawContext.canvas.restore()
+}
+
+/** 书脊：竖在靠外那条边上往后伸一个厚度；封面压暗当底色，竖排剧名，转正时压暗 */
+private fun DrawScope.drawSpine(g: ShelfGeo, d: Float, painter: Painter?, title: String, measurer: androidx.compose.ui.text.TextMeasurer) {
+    val t = g.thickness; val h = g.h
+    val outer = if (g.angle(d) > 0) -1f else 1f
+    val ex = outer * g.w / 2
+    // 本地书脊 (0..t) → 3D：outer=1 时 u=0 在正面、u=t 在背面；outer=-1 反过来
+    val z0 = if (outer > 0) 0f else -t
+    val z1 = if (outer > 0) -t else 0f
+    val q = listOf(g.project(d, ex, -h / 2, z0), g.project(d, ex, -h / 2, z1), g.project(d, ex, h / 2, z1), g.project(d, ex, h / 2, z0))
+    val facing = g.spineFacing(d)
+    inQuad(quad(t, h, q)) {
+        clipPath(Path().apply { addRect(Rect(0f, 0f, t, h)) }) {
+            drawRect(GD.shelfCase, size = Size(t, h))
+            if (painter != null) with(painter) { draw(Size(t, h)) }
+            drawRect(GD.ink.copy(alpha = 0.45f), size = Size(t, h))
+            val style = TextStyle(color = white.copy(alpha = 0.9f), fontSize = (max(6f, t / density * 0.5f)).sp, fontWeight = FontWeight.SemiBold)
+            val layout = measurer.measure(title, style, maxLines = 1, softWrap = false)
+            rotate(90f, Offset(t / 2, h / 2)) {
+                drawText(layout, topLeft = Offset(t / 2 - layout.size.width / 2f, h / 2 - layout.size.height / 2f))
+            }
+            // 两条棱：一亮一暗
+            drawRect(white.copy(alpha = 0.25f), size = Size(0.8f * density, h))
+            drawRect(GD.ink.copy(alpha = 0.4f), topLeft = Offset(t - 0.8f * density, 0f), size = Size(0.8f * density, h))
+            drawRect(GD.ink.copy(alpha = 0.32f * (1 - facing)), size = Size(t, h))
+        }
+    }
+}
+
+/** 盒面上的片段：贴在中间那盒正面（停稳时盒子侧 12°，同样的透视），首帧出来才淡入 */
+@Composable
+private fun ShelfVideo(g: ShelfGeo, density: androidx.compose.ui.unit.Density) {
+    val alpha by animateFloatAsState(if (ShelfPreview.ready) 1f else 0f, tween(600), label = "clip")
+    val wDp = with(density) { g.w.toDp() }
+    val hDp = with(density) { g.h.toDp() }
+    // iOS 透视距离 = w / 0.22；安卓相机距离按「英寸 × 72」换算
+    val camera = g.w / ShelfGeo.PERSP / 72f * density.density * 160f
+    AndroidView(
+        factory = { c -> TextureView(c).also { ShelfPreview.attach(it) } },
+        onRelease = { ShelfPreview.detach(it) },
+        modifier = Modifier
+            .offset { IntOffset((g.cx - g.w / 2).roundToInt(), (g.cy - g.h / 2).roundToInt()) }
+            .size(wDp, hDp)
+            .graphicsLayer {
+                this.alpha = alpha
+                rotationY = g.angle(0f).toFloat()
+                cameraDistance = camera / density.density
+                shape = RoundedCornerShape(3.dp); clip = true
+            },
+    )
+}
+
+// MARK: - 文字区
+
+@Composable
+private fun Title(it: ShelfItem, size: Int = 31) {
+    Text(
+        it.ref.title, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        style = TextStyle(brush = goldBrush, fontFamily = brush, fontSize = size.sp, shadow = Shadow(GD.shelfGold.copy(alpha = 0.55f), Offset.Zero, 18f)),
+    )
+}
+
+@Composable
+private fun Stats(it: ShelfItem) {
+    val info = infos[it.id]
+    val heat = info?.heat?.takeIf { it.isNotEmpty() }?.let { h -> if (h.contains("热")) h else "${h}热度" }
+    val plays = (info?.plays?.takeIf { it > 0 } ?: it.plays.takeIf { it > 0 })?.let { "${count(it)}播放" }
+    val parts = listOfNotNull(heat?.let { Icons.Filled.LocalFireDepartment to it }, plays?.let { Icons.Filled.PlayArrow to it })
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (parts.isEmpty()) Text(it.subtitle.ifEmpty { " " }, color = white.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1)
+        parts.forEach { (icon, text) ->
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(icon, contentDescription = null, tint = GD.shelfIcon, modifier = Modifier.size(12.dp))
+                Text(text, color = white.copy(alpha = 0.72f), fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+            }
+        }
+    }
+}
+
+private fun count(n: Long): String {
+    val d = n.toDouble()
+    fun fmt(v: Double, whole: Boolean) = (if (whole) "%.0f" else "%.1f").format(v).removeSuffix(".0")
+    return when {
+        d >= 1e8 -> fmt(d / 1e8, d >= 1e9) + "亿"
+        d >= 1e4 -> fmt(d / 1e4, d >= 1e6) + "万"
+        else -> "$n"
+    }
+}
+
+/** 选季：一排放得下就居中（leading = 靠左），放不下从最左排起横滑、右端渐隐 */
+@Composable
+private fun SeasonBar(list: List<ShelfSeason>, current: String, width: Dp, leading: Boolean = false, open: (SeriesRef) -> Unit) {
+    val scroll = rememberScrollState()
+    BoxWithConstraints(Modifier.width(width).height(30.dp)) {
+        val fits = scroll.maxValue == 0
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(scroll)
+                .graphicsLayer { alpha = 0.99f }
+                .then(if (!fits) Modifier.fadeEnd() else Modifier),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, if (fits && !leading) Alignment.CenterHorizontally else Alignment.Start),
+        ) {
+            Spacer(Modifier.width(0.dp))
+            list.forEach { s ->
+                val on = s.id == current
+                Box(
+                    Modifier.height(30.dp).clip(CircleShape)
+                        .then(if (on) Modifier.background(goldBrush) else Modifier.background(white.copy(alpha = 0.08f)).border(0.6.dp, white.copy(alpha = 0.18f), CircleShape))
+                        .clickable { ShelfPreview.cancel(); open(SeriesRef(s.id, s.title, s.cover)) }.padding(horizontal = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("第${s.number}季", color = if (on) GD.ink.copy(alpha = 0.85f) else white.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
+            }
+            Spacer(Modifier.width(0.dp))
+        }
+    }
+}
+
+/** 右端渐隐（选季放不下时） */
+private fun Modifier.fadeEnd(): Modifier = this
+    .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
+    .drawWithContent {
+        drawContent()
+        drawRect(Brush.horizontalGradient(0f to GD.ink, 0.9f to GD.ink, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+    }
+
+/** 盒子下面：毛笔金字片名 / 热度·播放 / 选季（排在倒影下面，不盖倒影） */
+@Composable
+private fun Caption(it: ShelfItem, g: ShelfGeo, W: Dp, reserve: Dp, captionH: Dp, open: (SeriesRef) -> Unit) {
+    val density = LocalDensity.current
+    val y = with(density) { (g.bottom + g.h * ShelfGeo.REFL).toDp() }
+    val list = seasons[it.id] ?: emptyList()
+    val colW = max(200f, (W - reserve * 2).value).dp
+    // 选季跟分类胶囊同一段：屏幕最左边（留 8）→ 竖胶囊内沿
+    val segW = W - 8.dp - reserve
+    Column(Modifier.offset(y = y).width(W).height(captionH), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Box(Modifier.width(colW), contentAlignment = Alignment.Center) { Title(it) }
+        Box(Modifier.width(colW), contentAlignment = Alignment.Center) { Stats(it) }
+        if (list.size > 1) Box(Modifier.fillMaxWidth().padding(start = 8.dp)) { SeasonBar(list, it.id, segW, open = open) }
+        else if (it.subtitle.isNotEmpty()) Text(it.subtitle, color = white.copy(alpha = 0.5f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+/** 直板机竖屏：片名 + 热度放到状态栏和盒顶之间的正中，盒子下面只放选季 */
+@Composable
+private fun TallCaption(it: ShelfItem, g: ShelfGeo, W: Dp, reserve: Dp, headerTop: Dp, headerH: Dp, tallCaptionH: Dp, open: (SeriesRef) -> Unit) {
+    val density = LocalDensity.current
+    val boxTop = with(density) { g.top.toDp() }
+    val list = seasons[it.id] ?: emptyList()
+    val colW = max(200f, (W - reserve * 2).value).dp
+    Column(
+        Modifier.offset(y = (headerTop - 20.dp + boxTop) / 2 - headerH / 2).width(W).height(headerH),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
+    ) {
+        Box(Modifier.width(colW), contentAlignment = Alignment.Center) { Title(it) }
+        Stats(it)
+        if (list.size <= 1 && it.subtitle.isNotEmpty()) Text(it.subtitle, color = white.copy(alpha = 0.5f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+    if (list.size > 1) {
+        val y = with(density) { (g.bottom + g.h * ShelfGeo.REFL).toDp() }
+        Box(Modifier.offset(x = 8.dp, y = y).height(tallCaptionH)) { SeasonBar(list, it.id, W - 8.dp - reserve, open = open) }
+    }
+}
+
+/** 片名带金色 ▶，点了播放 */
+@Composable
+private fun PlayTitle(it: ShelfItem, play: (ShelfItem) -> Unit) {
+    Row(
+        Modifier.clip(RoundedCornerShape(8.dp)).clickable { play(it) }.semantics { contentDescription = "播放 ${it.ref.title}" },
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f, fill = false)) { Title(it) }
+        Box(Modifier.size(24.dp).clip(CircleShape).background(goldBrush), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = GD.ink.copy(alpha = 0.85f), modifier = Modifier.size(17.dp))
+        }
+    }
+}
+
+/** 横屏右栏：片名（点了播放）/ 热度 / 标签 / 简介 4 行 / 选季靠左，竖着居中 */
+@Composable
+private fun WidePanel(it: ShelfItem, x: Dp, w: Dp, h: Dp, play: (ShelfItem) -> Unit, open: (SeriesRef) -> Unit) {
+    val info = infos[it.id]
+    val list = seasons[it.id] ?: emptyList()
+    Column(Modifier.offset(x = x).width(w).requiredHeight(h), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically)) {
+        PlayTitle(it, play)
+        Stats(it)
+        val tags = (info?.tags.orEmpty() + it.tags).distinct().take(3)
+        if (tags.isNotEmpty()) Text(tags.joinToString(" · "), color = white.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        val intro = it.intro.ifEmpty { info?.intro ?: "" }
+        if (intro.isNotEmpty()) Text(intro, color = white.copy(alpha = 0.62f), fontSize = 13.sp, lineHeight = 18.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+        else if (it.subtitle.isNotEmpty()) Text(it.subtitle, color = white.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
+        if (list.size > 1) SeasonBar(list, it.id, w, leading = true, open = open)
+    }
+}
+
+/** 半折叠下半屏：片名（点了播放）/ 热度 / 标签 · 主演 / 简介 3 行 / 选季；整块左右滑 = 翻专辑（跟上半屏同一个拖动） */
+@Composable
+private fun FoldPanel(it: ShelfItem, segW: Dp, y0: Dp, bottomLimit: Dp, play: (ShelfItem) -> Unit, open: (SeriesRef) -> Unit) {
+    val info = infos[it.id]
+    val list = seasons[it.id] ?: emptyList()
+    Column(
+        Modifier.offset(x = 8.dp, y = y0).width(segW).requiredHeight(max(80f, (bottomLimit - y0).value).dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        PlayTitle(it, play)
+        Stats(it)
+        val tags = (info?.tags.orEmpty() + it.tags).distinct().take(3).joinToString(" · ")
+        val actors = info?.actors?.take(3)?.joinToString(" / ")?.let { "主演 $it" }
+        // 标签 · 主演并一行，给简介腾出 3 行
+        val meta = listOfNotNull(tags.takeIf { it.isNotEmpty() }, actors).joinToString("   ")
+        if (meta.isNotEmpty()) Text(meta, color = white.copy(alpha = 0.55f), fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val intro = it.intro.ifEmpty { info?.intro ?: "" }
+        if (intro.isNotEmpty()) Text(intro, color = white.copy(alpha = 0.62f), fontSize = 13.sp, lineHeight = 17.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 12.dp))
+        else if (it.subtitle.isNotEmpty()) Text(it.subtitle, color = white.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1)
+        if (list.size > 1) SeasonBar(list, it.id, segW, open = open)
+    }
+}
+
+// MARK: - 底部分类胶囊（横拖换分类，点一下伸出全部分类）
+
+@Composable
+private fun Dock(
+    c: ShelfCategory, index: Int, head: ShelfItem?, w: Dp, screenH: Dp, dockH: Dp, open: Boolean, sound: Boolean, autoplay: Boolean,
+    onSound: () -> Unit, onAutoplay: () -> Unit, onToggle: () -> Unit, onStep: (Int) -> Unit, onPick: (String) -> Unit, modifier: Modifier,
+) {
+    val narrow = w < 380.dp
+    val cols = if (w > 420.dp) 3 else 2
+    val rows = (categories.size + cols - 1) / cols
+    val openH = min(screenH.value * 0.62f, (dockH + 26.dp + 56.dp * rows).value).dp
+    val radius = if (open) 28.dp else dockH / 2
+    val shape = RoundedCornerShape(radius)
+    Column(
+        modifier.width(w).clip(shape)
+            .background(Brush.verticalGradient(listOf(GD.tabGlass, GD.panel.copy(alpha = 0.92f))))
+            .background(Brush.verticalGradient(listOf(white.copy(alpha = 0.10f), Color.Transparent, GD.ink.copy(alpha = 0.18f))))
+            .border(0.8.dp, Brush.verticalGradient(listOf(white.copy(alpha = 0.45f), white.copy(alpha = 0.08f), white.copy(alpha = 0.2f))), shape),
+    ) {
+        if (open) {
+            LazyVerticalGrid(
+                GridCells.Fixed(cols), Modifier.height(openH - dockH).fillMaxWidth(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(start = 14.dp, end = 14.dp, top = 16.dp, bottom = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                items(categories) { cat ->
+                    val on = cat.id == c.id
+                    Row(
+                        Modifier.height(46.dp).clip(RoundedCornerShape(14.dp))
+                            .then(if (on) Modifier.background(goldBrush) else Modifier.background(white.copy(alpha = 0.07f)).border(0.6.dp, white.copy(alpha = 0.12f), RoundedCornerShape(14.dp)))
+                            .clickable { onPick(cat.id) }.padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp),
+                    ) {
+                        Icon(cat.icon, contentDescription = null, tint = if (on) GD.ink.copy(alpha = 0.85f) else GD.shelfGold, modifier = Modifier.size(16.dp))
+                        Text(cat.title, color = if (on) GD.ink.copy(alpha = 0.88f) else white.copy(alpha = 0.9f), fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1, modifier = Modifier.weight(1f))
+                        if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = GD.ink.copy(alpha = 0.8f), modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
+            Box(Modifier.padding(horizontal = 18.dp).fillMaxWidth().height(0.6.dp).background(white.copy(alpha = 0.12f)))
+        }
+        val btn = if (narrow) 34.dp else 42.dp
+        var drag by remember { mutableStateOf(0f) }
+        Row(
+            Modifier.height(dockH).fillMaxWidth().padding(start = if (narrow) 8.dp else 10.dp, end = if (narrow) 14.dp else 18.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 6.dp else 10.dp),
+        ) {
+            DockButton(btn, if (sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, sound, if (sound) "出声" else "静音", onSound)
+            DockButton(btn, if (autoplay) Icons.Filled.SmartDisplay else Icons.Filled.PlayDisabled, autoplay, if (autoplay) "自动播放开" else "自动播放关", onAutoplay)
+            Box(Modifier.width(0.7.dp).height(28.dp).background(white.copy(alpha = 0.14f)))
+            val density = LocalDensity.current
+            Row(
+                Modifier.weight(1f).fillMaxSize()
+                    .clickable(remember { MutableInteractionSource() }, null, onClick = onToggle)
+                    .pointerInput(open, index) {
+                        val tracker = VelocityTracker()
+                        detectHorizontalDragGestures(
+                            onDragStart = { tracker.resetTracking(); drag = 0f },
+                            onDragEnd = {
+                                val v = tracker.calculateVelocity().x
+                                val dx = (drag + v * 0.25f * 0.4f) / density.density
+                                drag = 0f
+                                if (!open && abs(dx) > 70) onStep(if (dx < 0) 1 else -1)
+                            },
+                            onDragCancel = { drag = 0f },
+                        ) { change, amount -> if (!open) { drag += amount; tracker.addPosition(change.uptimeMillis, change.position) } }
+                    }
+                    .graphicsLayer { translationX = drag * 0.5f; alpha = 1 - min(0.6f, abs(drag / density.density) / 260f) }
+                    .semantics { contentDescription = "${c.title}, ${index + 1}/${categories.size}" },
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (narrow) 8.dp else 10.dp),
+            ) {
+                // 圆窗：头牌封面的上半截局部
+                Box(Modifier.size(34.dp)) {
+                    Box(Modifier.size(34.dp).clip(CircleShape).border(1.2.dp, goldBrush, CircleShape)) {
+                        Cover(head?.ref?.cover, Modifier.width(34.dp).requiredHeight(46.dp).align(Alignment.TopCenter).offset(y = 6.dp), requestWidthPx = 120)
+                    }
+                    Box(Modifier.size(15.dp).align(Alignment.BottomEnd).offset(3.dp, 3.dp).clip(CircleShape).background(goldBrush), contentAlignment = Alignment.Center) {
+                        Icon(c.icon, contentDescription = null, tint = GD.ink.copy(alpha = 0.85f), modifier = Modifier.size(9.dp))
+                    }
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(c.title, color = white, fontSize = if (narrow) 15.sp else 17.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (!narrow) Text(if (open) "选择要看的分类" else "左右滑切换 · 点开全部", color = white.copy(alpha = 0.5f), fontSize = 11.sp, maxLines = 1)
+                }
+                Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = white.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                    Text("${index + 1}/${categories.size}", color = white.copy(alpha = 0.5f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockButton(size: Dp, icon: ImageVector, on: Boolean, label: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(size).clip(CircleShape).background(white.copy(alpha = if (on) 0.12f else 0.05f))
+            .border(0.6.dp, white.copy(alpha = if (on) 0.28f else 0.12f), CircleShape)
+            .clickable(onClick = onClick).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, contentDescription = null, tint = if (on) GD.shelfGold else white.copy(alpha = 0.55f), modifier = Modifier.size(18.dp)) }
+}

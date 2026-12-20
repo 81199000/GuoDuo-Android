@@ -149,6 +149,31 @@ object HomeModel {
     var history by mutableStateOf<List<Store.Item>>(emptyList())
     var favorites by mutableStateOf<List<Store.Item>>(emptyList())
     private val inflight = HashSet<String>()
+    /** 红果榜单翻页游标（专辑首页滑到架尾续加载用）：下一页偏移、会话、还有没有 */
+    private data class Cursor(val next: Int, val session: String, val more: Boolean)
+    private val cursors = HashMap<String, Cursor>()
+    private val moreInflight = HashSet<String>()
+
+    fun hasMore(zone: String, board: String): Boolean = otherSource(zone) == null && (cursors["$zone|$board"]?.more ?: true)
+
+    /** 接着往后拉一页，去重后追加到这一行末尾 */
+    suspend fun loadMore(zone: String, board: String) {
+        val key = "$zone|$board"
+        val c = cursors[key] ?: Cursor(rows[key]?.size ?: 0, "", true)
+        if (otherSource(zone) != null || !c.more || !moreInflight.add(key)) return
+        try {
+            val r = Api.rankIn(zone, board, c.next, c.session)
+            val seen = (rows[key] ?: emptyList()).mapNotNull { it.seriesId }.toHashSet()
+            val fresh = r.items.filter { it.seriesId != null && seen.add(it.seriesId) }
+            cursors[key] = Cursor(r.next, r.session, r.more && r.items.isNotEmpty())
+            if (fresh.isNotEmpty()) rows[key] = (rows[key] ?: emptyList()) + fresh
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+        } finally {
+            moreInflight.remove(key)
+        }
+    }
 
     fun pick(id: String) { zone = id; App.prefs().edit().putString("home.zone", id).apply() }
     fun name(id: String): String? = zones.firstOrNull { it.id == id }?.name
@@ -211,7 +236,9 @@ object HomeModel {
                 if (page.genres.isNotEmpty()) genres[zone] = page.genres
                 rows[key] = page.items
             } else {
-                rows[key] = Api.rankIn(zone, board).items
+                val r = Api.rankIn(zone, board)
+                cursors[key] = Cursor(r.next, r.session, r.more && r.items.isNotEmpty())
+                rows[key] = r.items
             }
             failed.remove(key)
         } catch (e: CancellationException) {
@@ -242,7 +269,7 @@ object HomeModel {
 }
 
 /** 封面主色（整页染底色用）：取平均色，压暗、略提饱和，避免太亮抢海报 */
-private suspend fun heroTint(context: Context, cover: String?): Color? = withContext(Dispatchers.IO) {
+internal suspend fun heroTint(context: Context, cover: String?): Color? = withContext(Dispatchers.IO) {
     val url = ImageUrls.sized(ImageUrls.compatible(cover), 120)?.takeIf { it.isNotEmpty() } ?: return@withContext null
     val request = ImageRequest.Builder(context).data(url).addHeader("User-Agent", RedFruitUserAgent.app()).size(24).allowHardware(false).build()
     val bitmap = (context.imageLoader.execute(request).drawable as? BitmapDrawable)?.bitmap ?: return@withContext null
@@ -262,6 +289,8 @@ private val pillShape = RoundedCornerShape(12.dp)
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen() {
+    // 首页样式：奈飞式（默认）/ 专辑（影碟盒架），设置里切
+    if (HomeStyle.shelf) { ShelfHome(); return }
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
