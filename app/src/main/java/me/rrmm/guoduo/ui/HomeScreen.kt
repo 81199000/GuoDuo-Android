@@ -290,7 +290,8 @@ private val pillShape = RoundedCornerShape(12.dp)
 @Composable
 fun HomeScreen() {
     // 首页样式：奈飞式（默认）/ 专辑（影碟盒架），设置里切
-    if (HomeStyle.shelf) { ShelfHome(); return }
+    // 同 iOS：离线模式强制专辑架，只摆下好的剧
+    if (HomeStyle.shelf || me.rrmm.guoduo.data.Offline.mode) { ShelfHome(); return }
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current

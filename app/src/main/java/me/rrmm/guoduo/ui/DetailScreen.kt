@@ -14,6 +14,9 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
 import me.rrmm.guoduo.data.Review
 import me.rrmm.guoduo.data.SeriesInfo
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.outlined.Download
+import me.rrmm.guoduo.data.Offline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -92,6 +95,7 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
     var detail by remember { mutableStateOf<Repo.Detail?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var watched by remember { mutableStateOf<Store.Item?>(null) }
+    var picker by remember { mutableStateOf(false) }
     var favorite by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var info by remember { mutableStateOf<SeriesInfo?>(null) }
@@ -142,7 +146,23 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
 
     // 播放页双指左滑进来的，双指右滑回去（整页都认，选集网格的单指滚动不受影响）
     Column(Modifier.fillMaxSize().background(GD.bg).twoFingerSwipeClose(rightOnly = true) { nav.back() }.statusBarsPadding().navigationBarsPadding()) {
-        IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
+            Spacer(Modifier.weight(1f))
+            // 同 iOS：离线下载只放详情页，一次挑一批（全集 / 没看的 / 自选）
+            val d = loaded
+            if (d != null && d.episodes.isNotEmpty()) {
+                val e = Offline.entry(full.id)
+                IconButton(onClick = { picker = true }) {
+                    Icon(
+                        if (e != null && e.pendingCount == 0 && e.doneCount > 0) Icons.Filled.DownloadDone else Icons.Outlined.Download,
+                        contentDescription = "下载", tint = if (e != null && e.pendingCount > 0) GD.accent else GD.text,
+                    )
+                }
+            }
+        }
+        val d0 = loaded
+        if (picker && d0 != null) OfflinePickerSheet(full, d0, watched?.episodeIndex?.takeIf { it in d0.episodes.indices }) { picker = false }
         when {
             loaded == null && error != null -> ErrorBox(error ?: "") { attempt++ }
             loaded == null -> Loading()

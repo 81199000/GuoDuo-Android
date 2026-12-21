@@ -42,6 +42,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -63,6 +64,8 @@ sealed interface Route {
     data class FeedbackDetail(val id: String) : Route
     /** 整部剧的剧评（同 iOS HGReviewsScreen） */
     data class Reviews(val id: String, val title: String) : Route
+    data object Offline : Route
+    data object Remote : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -92,6 +95,8 @@ class Nav(private val stack: SnapshotStateList<Route>) {
     fun myFeedback() { if (stack.lastOrNull() != Route.MyFeedback) stack.add(Route.MyFeedback) }
     fun feedbackDetail(id: String) { stack.add(Route.FeedbackDetail(id)) }
     fun reviews(id: String, title: String) { stack.add(Route.Reviews(id, title)) }
+    fun offline() { if (stack.lastOrNull() != Route.Offline) stack.add(Route.Offline) }
+    fun remote() { if (stack.lastOrNull() != Route.Remote) stack.add(Route.Remote) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -108,6 +113,7 @@ fun AppRoot(activity: Activity) {
     val density = LocalDensity.current
     val stack = remember { mutableStateListOf<Route>() }
     val nav = remember { Nav(stack) }
+    LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
     val onMedia = stack.lastOrNull() is Route.Player || (stack.isEmpty() && tab == Tab.Feed)
@@ -149,6 +155,8 @@ fun AppRoot(activity: Activity) {
                         Route.MyFeedback -> MyFeedbackScreen()
                         is Route.FeedbackDetail -> FeedbackDetailScreen(top.id)
                         is Route.Reviews -> ReviewsScreen(top.id, top.title)
+                        Route.Offline -> OfflineScreen()
+                        Route.Remote -> RemoteScreen()
                     }
                 }
             }

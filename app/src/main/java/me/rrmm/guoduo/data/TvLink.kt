@@ -127,6 +127,16 @@ object TvLink {
         tv
     }
 
+    /** 遥控按键：up/down/left/right/ok/back/home/menu/mute/vol_up/vol_down */
+    suspend fun key(tv: RemoteTv, k: String) = withContext(Dispatchers.IO) { TvRemote(tv).call("/api/remote/key", JSONObject().put("key", k)); Unit }
+
+    /** 电视正在播什么（id 空 = 没在播） */
+    suspend fun status(tv: RemoteTv): JSONObject = withContext(Dispatchers.IO) { TvRemote(tv).call("/api/status", timeoutMs = 4000) }
+
+    suspend fun control(tv: RemoteTv, action: String, version: Int) = withContext(Dispatchers.IO) {
+        TvRemote(tv).call("/api/control", JSONObject().put("action", action).put("version", version)); Unit
+    }
+
     /** 手机 → 电视：电视开播同一集，等它起播后跳到手机的进度 */
     suspend fun handoff(tv: RemoteTv, seriesId: String, index: Int, cover: String, positionMs: Long) = withContext(Dispatchers.IO) {
         val remote = TvRemote(tv)

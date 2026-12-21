@@ -1,5 +1,18 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.material.icons.filled.AirplanemodeActive
+import androidx.compose.material.icons.outlined.AirplanemodeActive
+import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import me.rrmm.guoduo.data.Offline
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -91,6 +104,8 @@ fun MineScreen() {
     var shelf by rememberSaveable { mutableStateOf(Shelf.History) }
     var filter by rememberSaveable { mutableStateOf(HistoryFilter.All) }
     var managing by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(shelf, filter) { expanded = false }
     var version by remember { mutableIntStateOf(0) }
     var loggedIn by remember { mutableStateOf(Session.loggedIn()) }
     var profile by remember { mutableStateOf(Session.profile()) }
@@ -152,24 +167,25 @@ fun MineScreen() {
                             )
                         }
                         if (!loggedIn) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(22.dp))
+                        // 同 iOS：右上角「遥控」进电视遥控器
+                        Icon(
+                            Icons.Filled.SettingsRemote, contentDescription = "遥控", tint = GD.text,
+                            modifier = Modifier.clip(CircleShape).background(GD.surface).clickable { nav.remote() }.padding(9.dp).size(22.dp),
+                        )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Stat(history.size, "历史"); Stat(favorites.size, "追剧"); Stat(likedSeries.size, "点赞")
                     }
-                    // 四张快捷卡平分宽度：宽屏一排四张，窄屏两排各两张，字全显示
-                    val unread = me.rrmm.guoduo.data.Feedback.unreadCount
-                    val quicks: List<@Composable (Modifier) -> Unit> = listOf(
-                        { m -> Quick("追剧", "${favorites.size} 部", m) { shelf = Shelf.Favorites; managing = false } },
-                        { m -> Quick("储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存", m) { nav.settings() } },
-                        { m -> Quick("设置", "播放 / 缓存 / 关于", m) { nav.settings() } },
-                        { m -> Quick("反馈", if (unread > 0) "$unread 条新进度" else "Bug / 建议", m) { if (unread > 0) nav.myFeedback() else nav.feedback() } },
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        quicks.chunked(quickPerRow).forEach { row ->
-                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
-                            }
-                        }
+                    // 同 iOS：一整块四格均分（离线 / 下载 / 储存 / 设置），追剧和预约跟下面页签重复已去掉，反馈收进设置
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(GD.radius + 4.dp)).background(GD.surface)) {
+                        val off = Offline.mode
+                        Quick(if (off) Icons.Filled.AirplanemodeActive else Icons.Outlined.AirplanemodeActive, "离线",
+                            if (off) "${Offline.playable.size} 部可看" else "飞行模式看", on = off, desc = "离线播放模式") { Offline.switchMode(!off) }
+                        val busy = Offline.all.sumOf { it.pendingCount }
+                        Quick(Icons.Outlined.Download, "下载", if (busy > 0) "$busy 集下载中" else if (Offline.all.isEmpty()) "管理离线" else Offline.sizeText(), desc = "离线下载管理") { nav.offline() }
+                        Quick(Icons.Outlined.Storage, "储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.settings() }
+                        val unread = me.rrmm.guoduo.data.Feedback.unreadCount
+                        Quick(Icons.Outlined.Settings, "设置", if (unread > 0) "反馈有进度" else "播放 / 关于", dot = unread > 0) { nav.settings() }
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Shelf.entries.forEach { t ->
@@ -201,7 +217,9 @@ fun MineScreen() {
             if (cells.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
                 Text(shelf.empty, color = GD.text3, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
             }
-            items(cells, key = { "${shelf.key}:${it.ref.id}" }) { cell ->
+            // 同 iOS：默认只摆最近 6 部，其余折起来；管理时全显示
+            val folded = !managing && !expanded && cells.size > FOLD_LIMIT
+            items(if (folded) cells.take(FOLD_LIMIT) else cells, key = { "${shelf.key}:${it.ref.id}" }) { cell ->
                 Column(
                     Modifier.clickable {
                         if (managing) scope.launch {
@@ -225,6 +243,15 @@ fun MineScreen() {
                     if (cell.sub.isNotEmpty()) Text(cell.sub, color = GD.text3, fontSize = 11.sp, maxLines = 1)
                 }
             }
+            if (!managing && cells.size > FOLD_LIMIT) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).clickable { expanded = !expanded }.padding(vertical = 10.dp),
+                    horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(if (expanded) "收起" else "展开全部 ${cells.size} 部", color = GD.text2, fontSize = 13.sp)
+                    Icon(if (expanded) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = GD.text2, modifier = Modifier.size(18.dp))
+                }
+            }
             item(span = { GridItemSpan(maxLineSpan) }) { BrandFooter(Modifier.padding(top = 20.dp)) }
         }
     }
@@ -238,14 +265,21 @@ private fun Stat(count: Int, title: String) {
     }
 }
 
+private const val FOLD_LIMIT = 6
+
 @Composable
-private fun Quick(title: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun RowScope.Quick(icon: ImageVector, title: String, sub: String, on: Boolean = false, dot: Boolean = false, desc: String = title, onClick: () -> Unit) {
+    val tint = if (on) GD.accent else GD.text
     Column(
-        modifier.heightIn(min = 50.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(GD.surface).clickable(onClick = onClick).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-        verticalArrangement = Arrangement.Center,
+        Modifier.weight(1f).clickable(onClick = onClick).padding(vertical = 11.dp, horizontal = 2.dp).semantics(mergeDescendants = true) { contentDescription = desc },
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        Text(title, color = GD.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-        Text(sub, color = GD.text2, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Box {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(24.dp))
+            if (dot) Box(Modifier.align(Alignment.TopEnd).size(7.dp).background(GD.accent, CircleShape))
+        }
+        Text(title, color = tint, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(sub, color = if (on) GD.accent.copy(alpha = 0.8f) else GD.text3, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

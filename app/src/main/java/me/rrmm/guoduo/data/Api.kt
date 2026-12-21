@@ -93,7 +93,12 @@ object Api {
     suspend fun feed(offset: Int, first: Boolean): Browse.Result =
         io { Browse.forYou(Browse.CH_RECOMMEND, offset, first) }
 
-    suspend fun detail(id: String): Repo.Detail = io { Repo.detail(id) }
+    /** 离线模式先用下载时存的集列表；联网拉不到也退回它（坐飞机没网） */
+    suspend fun detail(id: String): Repo.Detail = io {
+        val local = Offline.detail(id)
+        if (local != null && Offline.mode) return@io local
+        try { Repo.detail(id) } catch (e: Throwable) { local ?: throw e }
+    }
 
     /** 详情补充信息（同 iOS 详情页 infoBlock）：热度 / 播放 / 在追 / 角标 / 主演 / 原著 */
     suspend fun seriesInfo(id: String): SeriesInfo = io {
@@ -140,6 +145,10 @@ object Api {
         withContext(Dispatchers.IO) { OtherSources.search(source, query, page) }
 
     suspend fun source(item: PlayItem): PlaySource = io {
+        // 离线下好的集直接播本机文件（不走网络）
+        Offline.localFile(item.vid ?: Offline.entry(item.seriesId)?.episodes?.getOrNull(item.index)?.vid)?.let { f ->
+            return@io PlaySource(android.net.Uri.fromFile(f).toString(), item.vid ?: Offline.entry(item.seriesId)!!.episodes[item.index].vid, "离线", listOf("离线"))
+        }
         val vid = item.vid?.takeIf { it.isNotEmpty() }
             ?: Repo.detail(item.seriesId).episodes.getOrNull(item.index)?.vid?.takeIf { it.isNotEmpty() }
             ?: throw IOException("这一集没有可播放的地址")

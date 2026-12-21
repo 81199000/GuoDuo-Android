@@ -2,6 +2,11 @@
 
 package me.rrmm.guoduo.ui
 
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.material.icons.filled.AirplanemodeActive
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import me.rrmm.guoduo.data.Offline
 import android.content.Context
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
@@ -195,12 +200,17 @@ private data class ShelfItem(
 private sealed interface ShelfKind {
     data object Continue : ShelfKind
     data object Favorites : ShelfKind
+    /** 「我的 → 离线」开着：首页只摆下好的剧 */
+    data object Offline : ShelfKind
     data class Rank(val zone: String, val board: String) : ShelfKind { val key get() = "$zone|$board" }
 }
 
 private class ShelfCategory(val id: String, val title: String, val icon: ImageVector, val kind: ShelfKind)
 
-private val categories = listOf(
+private val offlineCategory = ShelfCategory("offline", "离线影片", Icons.Filled.AirplanemodeActive, ShelfKind.Offline)
+/** 离线模式只有一架「离线影片」 */
+private val categories: List<ShelfCategory> get() = if (me.rrmm.guoduo.data.Offline.mode) listOf(offlineCategory) else onlineCategories
+private val onlineCategories = listOf(
     ShelfCategory("continue", "继续观看", Icons.Filled.PlayCircle, ShelfKind.Continue),
     ShelfCategory("favorites", "我的追剧", Icons.Filled.Favorite, ShelfKind.Favorites),
     ShelfCategory("hot", "今日热播", Icons.Filled.LocalFireDepartment, ShelfKind.Rank("all", "ranklist_hot_play_sc")),
@@ -344,6 +354,10 @@ private object ShelfPreview {
 
     fun setMuted(muted: Boolean) { player?.volume = if (muted) 0f else 1f }
 
+    /** 同 iOS：一退到后台立刻静音 + 暂停（不等系统慢慢收），回来按原开关接着放 */
+    fun background() { player?.let { it.volume = 0f; it.pause() } }
+    fun foreground(muted: Boolean) { player?.let { it.volume = if (muted) 0f else 1f; if (id != null) it.play() } }
+
     fun start(context: Context, it: ShelfItem, muted: Boolean) {
         cancel()
         job = scope.launch {
@@ -413,9 +427,16 @@ private object ShelfPreview {
 
     /** 从哪集哪毫秒放：继续观看按断点；其余按本机进度，没有就第 1 集开头 */
     suspend fun startPoint(it: ShelfItem): Pair<Int, Long> {
-        if (it.resumeIndex != null) return it.resumeIndex to it.resumeMs
-        val seen = try { Api.watched(it.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
-        return (seen?.episodeIndex?.coerceAtLeast(0) ?: 0) to (seen?.resumeMs() ?: 0L)
+        val point = if (it.resumeIndex != null) it.resumeIndex to it.resumeMs else {
+            val seen = try { Api.watched(it.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            (seen?.episodeIndex?.coerceAtLeast(0) ?: 0) to (seen?.resumeMs() ?: 0L)
+        }
+        // 离线模式：断点那集没下就跳到下好的那集开头
+        if (Offline.mode) Offline.entry(it.id)?.let { e ->
+            val i = Offline.firstDownloaded(it.id, e.episodes.map { ep -> ep.vid }, point.first) ?: return point
+            return if (i == point.first) point else i to 0L
+        }
+        return point
     }
 }
 
@@ -454,7 +475,7 @@ fun ShelfHome() {
     LaunchedEffect(Unit) { model.loadShelves(); loaded = true }
 
     // 没选过：有观看记录先给继续观看，没有给今日热播
-    val category = categories.firstOrNull { it.id == categoryId } ?: if (model.history.isEmpty()) categories[2] else categories[0]
+    val category = categories.firstOrNull { it.id == categoryId } ?: if (Offline.mode || model.history.isNotEmpty()) categories[0] else categories[2]
     val categoryIndex = categories.indexOf(category)
     fun itemsFor(c: ShelfCategory): List<ShelfItem>? = when (val k = c.kind) {
         ShelfKind.Continue -> if (!loaded) null else model.history.take(30).map { h ->
@@ -464,6 +485,9 @@ fun ShelfHome() {
         }
         ShelfKind.Favorites -> if (!loaded) null else model.favorites.map { f ->
             ShelfItem(f.ref(), "", if (f.episodeIndex >= 0 && f.lastEpisode > 0) "看到第${f.episodeIndex + 1}集" else if (f.episodeCount > 0) "共${f.episodeCount}集" else "追剧中")
+        }
+        ShelfKind.Offline -> Offline.playable.map { e ->
+            ShelfItem(SeriesRef(e.id, e.title, Offline.coverUri(e)), e.intro, "", tags = listOf("已下载 ${e.doneCount} 集", bytesText(e.bytes)))
         }
         is ShelfKind.Rank -> model.rows[k.key]?.map { s ->
             val tags = (s.category ?: "").split(Regex("[,，/、· ]+")).filter { it.isNotBlank() }.take(2)
@@ -563,6 +587,10 @@ fun ShelfHome() {
             if (!ShelfMemory.keep) ShelfMemory.order = null
         }
     }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { ShelfPreview.background() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ShelfPreview.foreground(muted = !sound) }
+    // 离线开关一切，专辑架换一套
+    LaunchedEffect(Offline.mode) { ShelfPreview.cancel(); position.snapTo(0f) }
 
     val shade by animateColorAsState(tint ?: GD.surfaceHigh, tween(600), label = "shelfTint")
     val posture = LocalPosture.current
@@ -639,16 +667,18 @@ fun ShelfHome() {
             }
         }
         // 点盒子 = 直接播这一部（两侧的也一样）
-        val tapMod = Modifier.pointerInput(items, g.cx, g.cy, g.w) {
+        // 手势协程只在 key 变时重启：selected / dockOpen / play 要读最新的，不然一直按第一次的「第 0 盒」算，点哪盒都播第一部
+        val tapState = rememberUpdatedState(Triple(items, dockOpen, ::play))
+        val tapMod = Modifier.pointerInput(g.cx, g.cy, g.w) {
             detectTapGestures { p ->
-                val list = items ?: return@detectTapGestures
-                if (dockOpen || list.isEmpty() || abs(p.y - g.cy) > g.h / 2 + 10 * dp) return@detectTapGestures
-                // pointerInput 的块只在 key 变化时重建，外面的 selected 会停在旧值（翻盒后点哪都播第一盒）；这里现取当前位置
-                val cur = position.value.roundToInt().coerceIn(0, list.size - 1)
-                val base = cur.toFloat()
+                val (list0, docked, playNow) = tapState.value
+                val list = list0 ?: return@detectTapGestures
+                if (docked || list.isEmpty() || abs(p.y - g.cy) > g.h / 2 + 10 * dp) return@detectTapGestures
+                val selected = position.value.roundToInt().coerceIn(0, list.size - 1)
+                val base = selected.toFloat()
                 val best = g.visible(base, list.size).minByOrNull { abs(g.cx + g.x(it - base) - p.x) } ?: return@detectTapGestures
-                if (best != cur) scope.launch { position.animateTo(best.toFloat(), spring(dampingRatio = 0.86f, stiffness = 190f)) }
-                play(list[best])
+                if (best != selected) scope.launch { position.animateTo(best.toFloat(), spring(dampingRatio = 0.86f, stiffness = 190f)) }
+                playNow(list[best])
             }
         }
 
@@ -662,7 +692,7 @@ fun ShelfHome() {
                 }
                 items.isEmpty() -> Column(Modifier.fillMaxWidth().height(px(g.bottom)), verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(category.icon, contentDescription = null, tint = white.copy(alpha = 0.5f), modifier = Modifier.size(34.dp))
-                    Text(when (category.kind) { ShelfKind.Continue -> "还没有看过的剧"; ShelfKind.Favorites -> "还没有追的剧"; else -> "这一架暂时是空的" }, color = white.copy(alpha = 0.6f), fontSize = 14.sp)
+                    Text(when (category.kind) { ShelfKind.Continue -> "还没有看过的剧"; ShelfKind.Favorites -> "还没有追的剧"; ShelfKind.Offline -> "还没有下载的剧：到剧集详情页点下载"; else -> "这一架暂时是空的" }, color = white.copy(alpha = 0.6f), fontSize = 14.sp)
                 }
                 else -> {
                     ShelfStage(items, position.value, g, maskW = if (wide) (shelfW + 8.dp).value * dp else null)
