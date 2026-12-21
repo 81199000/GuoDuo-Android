@@ -163,7 +163,7 @@ import kotlin.math.sin
 /** 首页样式：奈飞式（默认）/ 专辑。设置里切，切了首页立刻换 */
 object HomeStyle {
     const val KEY = "home.style"
-    var shelf by mutableStateOf(App.prefs().getString(KEY, "netflix") == "shelf")
+    var shelf by mutableStateOf(App.prefs().getString(KEY, "shelf") == "shelf")
         private set
     fun set(shelf: Boolean) {
         this.shelf = shelf
@@ -352,6 +352,7 @@ private object ShelfPreview {
                 p.volume = if (muted) 0f else 1f
                 p.prepare()
                 if (at > 1000) p.seekTo(at)
+                android.util.Log.i("GuoDuo", "盒面起播 ${it.ref.title} 第${i + 1}集 从${at}ms")
                 p.playWhenReady = true
                 this@ShelfPreview.index = i
                 id = it.id
@@ -462,7 +463,11 @@ fun ShelfHome() {
         ShelfPreview.cancel()
         ShelfMemory.keep = true
         scope.launch {
-            try { val (i, at) = spot ?: ShelfPreview.startPoint(it); nav.play(it.ref, i, at) } finally { busy = false }
+            try {
+                val (i, at) = spot ?: ShelfPreview.startPoint(it)
+                android.util.Log.i("GuoDuo", "专辑架点进 ${it.ref.title} 盒面=${spot != null} 第${i + 1}集 ${at}ms")
+                nav.play(it.ref, i, at)
+            } finally { busy = false }
         }
     }
 

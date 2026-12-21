@@ -174,6 +174,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
                 )
                 player.prepare()
                 if (startMs > 0) player.seekTo(startMs)
+                android.util.Log.i("GuoDuo", "播放页起播 第${item.number}集 从${startMs}ms")
                 player.playWhenReady = wantPlay
                 if (item.track) Api.markHistory(item, source.vid)
             } catch (e: CancellationException) {
