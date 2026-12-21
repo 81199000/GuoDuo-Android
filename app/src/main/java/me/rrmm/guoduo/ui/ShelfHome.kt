@@ -867,16 +867,22 @@ private fun ShelfVideo(g: ShelfGeo, density: androidx.compose.ui.unit.Density) {
     AndroidView(
         factory = { c -> TextureView(c).also { ShelfPreview.attach(it) } },
         onRelease = { ShelfPreview.detach(it) },
+        // 旋转/透明/圆角直接设在 TextureView 自己身上：套 Compose graphicsLayer（离屏图层 + 裁切）时，
+        // 视频帧和图层合成对不上拍，盒面会周期性整块闪黑
+        update = { v ->
+            v.alpha = alpha
+            v.rotationY = g.angle(0f).toFloat()
+            v.cameraDistance = camera
+            if (v.outlineProvider !is RoundBox) { v.outlineProvider = RoundBox(3f * density.density); v.clipToOutline = true }
+        },
         modifier = Modifier
             .offset { IntOffset((g.cx - g.w / 2).roundToInt(), (g.cy - g.h / 2).roundToInt()) }
-            .size(wDp, hDp)
-            .graphicsLayer {
-                this.alpha = alpha
-                rotationY = g.angle(0f).toFloat()
-                cameraDistance = camera / density.density
-                shape = RoundedCornerShape(3.dp); clip = true
-            },
+            .size(wDp, hDp),
     )
+}
+
+private class RoundBox(private val r: Float) : android.view.ViewOutlineProvider() {
+    override fun getOutline(view: android.view.View, outline: android.graphics.Outline) { outline.setRoundRect(0, 0, view.width, view.height, r) }
 }
 
 // MARK: - 文字区
