@@ -97,7 +97,10 @@ fun MineScreen() {
     DisposableEffect(Unit) {
         val watcher = Runnable { loggedIn = Session.loggedIn(); profile = Session.profile(); version++ }
         Session.listen(watcher)
-        onDispose { Session.unlisten(watcher) }
+        // 云端历史 / 收藏晚于本页拉回来时（刚开 App 登录态还在恢复），拉完重读一次，不再空白
+        val library = Store.Listener { version++ }
+        Store.listen(library)
+        onDispose { Session.unlisten(watcher); Store.unlisten(library) }
     }
     // 登录着就去拉一次资料（头像、昵称），失败不打扰
     LaunchedEffect(loggedIn) {
