@@ -208,9 +208,11 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         val t = holder.player.currentPosition / 1000.0
         val laneH = (fontSize + 15).dp.toPx()
         // console = 画在下半屏触控板上：从折痕下 8dp 起铺满（下面的常驻按钮由调用方让开）
-        val top = when { console -> 8.dp.toPx(); fullPane -> maxOf(6.dp.toPx(), topInset * 0.5f); else -> topInset + 64.dp.toPx() }
+        // 横屏时画面矮：竖屏那套「状态栏下再让 64、只用上三分之一」只剩 0～1 行，弹幕等于没了。横屏只让 16、用上半屏
+        val wide = size.width > size.height
+        val top = when { console -> 8.dp.toPx(); fullPane -> maxOf(6.dp.toPx(), topInset * 0.5f); wide -> topInset + 16.dp.toPx(); else -> topInset + 64.dp.toPx() }
         val place = DanmakuPrefs.place
-        val area = when { console -> size.height; fullPane || place != 0 -> size.height * 0.88f; else -> size.height / 3f }
+        val area = when { console -> size.height; fullPane || place != 0 -> size.height * 0.88f; wide -> size.height / 2f; else -> size.height / 3f }
         val cap = if (console) DanmakuPrefs.CONSOLE_LANES[DanmakuPrefs.density] else DanmakuPrefs.MAX_LANES[DanmakuPrefs.density]
         val areaLanes = minOf(cap, ((area - top) / laneH).toInt().coerceAtLeast(0))
         val limit = DanmakuPrefs.lines

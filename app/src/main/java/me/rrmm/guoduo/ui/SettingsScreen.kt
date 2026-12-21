@@ -49,12 +49,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import me.rrmm.guoduo.player.DEFAULT_RATE_KEY
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Hd
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
@@ -114,6 +116,7 @@ fun SettingsScreen() {
     val prefs = remember { App.prefs() }
     var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
     var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
+    var defaultRate by remember { mutableStateOf(prefs.getFloat(DEFAULT_RATE_KEY, 1f)) }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
     var listen by remember { mutableStateOf(Listen.on) }
     val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
@@ -166,6 +169,12 @@ fun SettingsScreen() {
                                         )
                                     }
                                 }
+                            }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Speed, GD.settingOrange, "默认倍速", "每次打开播放页都从这个倍速起播") {
+                            MenuValue(RATES.map { rateText(it) }, RATES.indexOf(defaultRate).coerceAtLeast(0)) {
+                                defaultRate = RATES[it]; prefs.edit().putFloat(DEFAULT_RATE_KEY, RATES[it]).apply()
                             }
                         }
                         Divider()

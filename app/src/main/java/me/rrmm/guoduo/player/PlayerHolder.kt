@@ -34,6 +34,9 @@ import me.rrmm.guoduo.data.readable
  * 一个播放页只有这一个播放器：翻到哪一屏就给哪一屏换源。
  * 播放地址是取源核心在本机起的解密服务（127.0.0.1），所以这里按普通 MP4 播。
  */
+/** 设置里的「默认倍速」：每次进播放页从这个倍速起播 */
+const val DEFAULT_RATE_KEY = "default_rate"
+
 class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     private companion object {
         /** 拖进度条到离结尾这么近，就算这集看完 */
@@ -56,7 +59,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     var durationMs by mutableLongStateOf(0L); private set
     var definition by mutableStateOf(""); private set
     /** 手选的倍速 */
-    var rate by mutableFloatStateOf(1f); private set
+    var rate by mutableFloatStateOf(App.prefs().getFloat(DEFAULT_RATE_KEY, 1f)); private set
     /** 长按 2 倍速；锁定后松手也保持 */
     var boost by mutableStateOf(false); private set
     var boostLocked by mutableStateOf(false); private set
