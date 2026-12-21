@@ -571,12 +571,12 @@ fun ShelfHome() {
         if (list.isNotEmpty()) restored = true
     }
     LaunchedEffect(settledId, restored) { if (restored) settledId?.let { ShelfMemory.anchorId = it } }
-    // 停在一盒上 2 秒：盒面上放这部剧（续播的从断点放）；刚从播放页退回来的那部立刻接着放
+    // 停在一盒上 0.5 秒：盒面上放这部剧（续播的从断点放）；刚从播放页退回来的那部立刻接着放
     LaunchedEffect(settledId, autoplay, dockOpen) {
         ShelfPreview.cancel()
         val it = current
         if (!autoplay || settledId == null || it == null || dockOpen) return@LaunchedEffect
-        delay(if (LastPlayed.fresh(it.id, 5_000L)) 0L else 2000L)
+        delay(if (LastPlayed.fresh(it.id, 5_000L)) 0L else 500L)
         ShelfPreview.start(context, it, muted = !sound)
     }
     DisposableEffect(Unit) {
