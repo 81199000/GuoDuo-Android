@@ -61,6 +61,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
@@ -412,11 +413,16 @@ fun PlayerPager(
                 val next = pager.currentPage + 1
                 if (next >= count) return@launch
                 // 退到后台（听书）时 Compose 不出帧，翻页动画会一直挂着：直接给播放器换下一集，回前台再让页码追上来
+                val target = itemsLatest.getOrNull(next) ?: return@launch
                 if (Listen.active) {
-                    val target = itemsLatest.getOrNull(next) ?: return@launch
                     Listen.autoAdvanced = true
                     holder.play(target)
-                } else pager.animateScrollToPage(next)
+                } else {
+                    // 自动接下一集：先让播放器换上（预加载过的几十毫秒就出画面），页码直接跳过去，
+                    // 不走翻页动画——动画那半秒滑进来的是下一集的封面，看着像「跳一下封面」
+                    holder.play(target)
+                    pager.scrollToPage(next)
+                }
             }
         }
         onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release(); ui.landscape(false, say = false) }
@@ -435,6 +441,19 @@ fun PlayerPager(
         onDispose { ui.enterPip = {}; try { context.applicationContext.unregisterReceiver(receiver) } catch (_: Throwable) { } }
     }
     LaunchedEffect(pip, holder.playing, holder.aspect) { if (pip && activity != null) Pip.update(activity, holder.aspect, holder.playing) }
+    // 横屏看剧：藏掉状态栏和导航栏（边缘一划临时出来）；转回竖屏或离开播放页还回来
+    val wideScreen = LocalConfiguration.current.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
+    DisposableEffect(activity, wideScreen) {
+        val window = activity?.window
+        val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
+        if (bars != null) {
+            if (wideScreen) {
+                bars.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                bars.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            } else bars.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
+    }
     // 听书模式：退到后台前把播放器交给媒体会话服务（锁屏 / 通知栏的控制 + 前台服务保活）
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
         if (Listen.on && !Pip.active) Listen.attach(context.applicationContext, holder.player)
@@ -698,8 +717,10 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
                 modifier = Modifier.requiredSize(w, h),
             )
         }
-        // 首帧出来之前垫封面，不闪黑
-        if (!isCurrent || !holder.firstFrame) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
+        // 首帧出来之前垫封面，不闪黑。正在播的这一屏等 0.4 秒还没出画面才垫：预加载命中几十毫秒就出画面，不必闪一下封面
+        var slow by remember(item.key, isCurrent) { mutableStateOf(!isCurrent) }
+        if (isCurrent) LaunchedEffect(item.key) { delay(400); slow = true }
+        if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
         if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console)
         if (isCurrent) {
