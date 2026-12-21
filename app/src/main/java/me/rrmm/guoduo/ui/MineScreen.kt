@@ -3,7 +3,6 @@ package me.rrmm.guoduo.ui
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -15,16 +14,17 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -122,6 +122,7 @@ fun MineScreen() {
     BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().padding(end = LocalTabInsets.current.end)) {
         // 封面宽约 110（外屏一排 3 个），列数按宽度自适应
         val columns = (((maxWidth - 32.dp + 10.dp) / 120.dp).toInt()).coerceAtLeast(3)
+        val quickPerRow = if ((maxWidth - 32.dp - 30.dp) / 4 >= 88.dp) 4 else 2
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + LocalTabInsets.current.bottom),
@@ -152,12 +153,20 @@ fun MineScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Stat(history.size, "历史"); Stat(favorites.size, "追剧"); Stat(likedSeries.size, "点赞")
                     }
-                    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Quick("追剧", "${favorites.size} 部") { shelf = Shelf.Favorites; managing = false }
-                        Quick("储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.settings() }
-                        Quick("设置", "播放 / 缓存 / 关于") { nav.settings() }
-                        val unread = me.rrmm.guoduo.data.Feedback.unreadCount
-                        Quick("反馈", if (unread > 0) "$unread 条新进度" else "Bug / 建议") { if (unread > 0) nav.myFeedback() else nav.feedback() }
+                    // 四张快捷卡按可用宽度平分：够宽一排四张，窄屏两排各两张，不再横向溢出
+                    val unread = me.rrmm.guoduo.data.Feedback.unreadCount
+                    val quicks: List<@Composable (Modifier) -> Unit> = listOf(
+                        { m -> Quick("追剧", "${favorites.size} 部", m) { shelf = Shelf.Favorites; managing = false } },
+                        { m -> Quick("储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存", m) { nav.settings() } },
+                        { m -> Quick("设置", "播放 / 缓存 / 关于", m) { nav.settings() } },
+                        { m -> Quick("反馈", if (unread > 0) "$unread 条新进度" else "Bug / 建议", m) { if (unread > 0) nav.myFeedback() else nav.feedback() } },
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        quicks.chunked(quickPerRow).forEach { row ->
+                            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                row.forEach { it(Modifier.weight(1f).fillMaxHeight()) }
+                            }
+                        }
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Shelf.entries.forEach { t ->
@@ -227,9 +236,9 @@ private fun Stat(count: Int, title: String) {
 }
 
 @Composable
-private fun Quick(title: String, sub: String, onClick: () -> Unit) {
+private fun Quick(title: String, sub: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Column(
-        Modifier.width(104.dp).height(50.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(GD.surface).clickable(onClick = onClick).padding(start = 12.dp, end = 6.dp),
+        modifier.heightIn(min = 50.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(GD.surface).clickable(onClick = onClick).padding(start = 12.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
         verticalArrangement = Arrangement.Center,
     ) {
         Text(title, color = GD.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
