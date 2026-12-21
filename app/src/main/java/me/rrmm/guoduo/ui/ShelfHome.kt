@@ -138,6 +138,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rrmm.guoduo.R
+import me.rrmm.guoduo.player.LastPlayed
 import me.rrmm.guoduo.data.Api
 import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.data.SeriesRef
@@ -316,6 +317,8 @@ private object ShelfPreview {
         private set
     var ready by mutableStateOf(false)
         private set
+    /** 盒面正在放第几集 */
+    private var index = 0
 
     private fun player(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
@@ -337,7 +340,8 @@ private object ShelfPreview {
         cancel()
         job = scope.launch {
             try {
-                val (index, at) = startPoint(it)
+                // 刚从播放页退回来：从播放页停下的那一集那一秒接着放，别回到旧断点
+                val (index, at) = if (LastPlayed.fresh(it.id, 30 * 60_000L)) LastPlayed.index to LastPlayed.positionMs else startPoint(it)
                 val d = Api.detail(it.id)
                 if (d.episodes.isEmpty()) return@launch
                 val i = index.coerceIn(0, d.episodes.lastIndex)
@@ -347,8 +351,9 @@ private object ShelfPreview {
                 p.setMediaItem(MediaItem.fromUri(source.url))
                 p.volume = if (muted) 0f else 1f
                 p.prepare()
-                if (at > 3000) p.seekTo(at)
+                if (at > 1000) p.seekTo(at)
                 p.playWhenReady = true
+                this@ShelfPreview.index = i
                 id = it.id
             } catch (e: CancellationException) {
                 throw e
@@ -356,6 +361,13 @@ private object ShelfPreview {
                 android.util.Log.i("GuoDuo", "盒面片段没放成：${e.message}")
             }
         }
+    }
+
+    /** 盒面正放着这部：放到第几集第几毫秒（点进去从这里接着播） */
+    fun spot(seriesId: String): Pair<Int, Long>? {
+        val p = player ?: return null
+        if (id != seriesId || !ready) return null
+        return index to p.currentPosition
     }
 
     fun attach(v: TextureView) { player?.setVideoTextureView(v) }
@@ -370,6 +382,14 @@ private object ShelfPreview {
 }
 
 // MARK: - 首页
+
+/** 专辑架记着停在哪部、继续观看的顺序：进播放页 / 详情再退回来，盒子还停在原来那部，顺序不变（下次进来再按最近观看排） */
+private object ShelfMemory {
+    var anchorId: String? = null
+    var order: List<String>? = null
+    /** 这次离开是进了播放页 / 详情（会退回来），不是换页 */
+    var keep = false
+}
 
 private val infos = mutableStateMapOf<String, ShelfInfo>()
 private val seasons = mutableStateMapOf<String, List<ShelfSeason>>()
@@ -412,7 +432,12 @@ fun ShelfHome() {
             ShelfItem(s.ref(), s.intro ?: "", tags.joinToString(" · ").ifEmpty { if (s.episodeCount > 0) "共${s.episodeCount}集" else "" }, s.playCount, tags)
         }
     }
-    val items = itemsFor(category)
+    val items = itemsFor(category)?.let { list ->
+        if (category.kind != ShelfKind.Continue) return@let list
+        val order = ShelfMemory.order ?: list.map { it.id }.also { if (list.isNotEmpty()) ShelfMemory.order = it }
+        val rank = order.withIndex().associate { (i, id) -> id to i }
+        list.withIndex().sortedWith(compareBy({ rank[it.value.id] ?: -1 }, { it.index })).map { it.value }
+    }
     val count = items?.size ?: 0
     val selected = if (count == 0) 0 else position.value.roundToInt().coerceIn(0, count - 1)
     val current = items?.getOrNull(selected)
@@ -421,6 +446,7 @@ fun ShelfHome() {
     fun pick(id: String) {
         categoryId = id; prefs.edit().putString("shelf.category", id).apply()
         ShelfPreview.cancel()
+        ShelfMemory.anchorId = null; ShelfMemory.order = null
         scope.launch { position.snapTo(0f) }
     }
     fun preloadHeads(all: Boolean) {
@@ -432,9 +458,11 @@ fun ShelfHome() {
     fun play(it: ShelfItem) {
         if (busy) return
         busy = true
+        val spot = ShelfPreview.spot(it.id)
         ShelfPreview.cancel()
+        ShelfMemory.keep = true
         scope.launch {
-            try { val (i, at) = ShelfPreview.startPoint(it); nav.play(it.ref, i, at) } finally { busy = false }
+            try { val (i, at) = spot ?: ShelfPreview.startPoint(it); nav.play(it.ref, i, at) } finally { busy = false }
         }
     }
 
@@ -467,15 +495,32 @@ fun ShelfHome() {
             list.forEach { s -> if (seasons[s.id] == null) seasons[s.id] = list }   // 同系列各季都记上
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
     }
-    // 停在一盒上 2 秒：盒面上放这部剧（续播的从断点放）
+    // 退回来时盒子停回原来那部（按剧认，不按位置）
+    var restored by remember { mutableStateOf(ShelfMemory.anchorId == null) }
+    LaunchedEffect(items?.map { it.id }) {
+        val list = items ?: return@LaunchedEffect
+        val a = ShelfMemory.anchorId
+        val j = if (a == null) -1 else list.indexOfFirst { it.id == a }
+        if (j >= 0 && !dragging && j != selected) position.snapTo(j.toFloat())
+        if (list.isNotEmpty()) restored = true
+    }
+    LaunchedEffect(settledId, restored) { if (restored) settledId?.let { ShelfMemory.anchorId = it } }
+    // 停在一盒上 2 秒：盒面上放这部剧（续播的从断点放）；刚从播放页退回来的那部立刻接着放
     LaunchedEffect(settledId, autoplay, dockOpen) {
         ShelfPreview.cancel()
         val it = current
         if (!autoplay || settledId == null || it == null || dockOpen) return@LaunchedEffect
-        delay(2000)
+        delay(if (LastPlayed.fresh(it.id, 5_000L)) 0L else 2000L)
         ShelfPreview.start(context, it, muted = !sound)
     }
-    DisposableEffect(Unit) { onDispose { ShelfPreview.cancel() } }
+    DisposableEffect(Unit) {
+        ShelfMemory.keep = false
+        onDispose {
+            ShelfPreview.cancel()
+            // 换到别的页 / 退出：下次进来继续观看重新按最近观看排
+            if (!ShelfMemory.keep) ShelfMemory.order = null
+        }
+    }
 
     val shade by animateColorAsState(tint ?: GD.surfaceHigh, tween(600), label = "shelfTint")
     val posture = LocalPosture.current
@@ -583,10 +628,10 @@ fun ShelfHome() {
                     val vid = ShelfPreview.id
                     if (vid != null && vid == current?.id && !dragging) ShelfVideo(g, density)
                     when {
-                        wide -> WidePanel(items[selected], infoX, infoW, H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
-                        crease != null -> FoldPanel(items[selected], W - 8.dp - reserve, crease.second + px(g.h * ShelfGeo.REFL * 0.3f), H - (dockBottom + dockH + 12.dp), ::play) { nav.open(it) }
-                        tall -> TallCaption(items[selected], g, W, reserve, top - headerH, headerH, tallCaptionH) { nav.open(it) }
-                        else -> Caption(items[selected], g, W, reserve, captionH) { nav.open(it) }
+                        wide -> WidePanel(items[selected], infoX, infoW, H - (dockBottom + dockH + 12.dp), ::play) { ShelfMemory.keep = true; nav.open(it) }
+                        crease != null -> FoldPanel(items[selected], W - 8.dp - reserve, crease.second + px(g.h * ShelfGeo.REFL * 0.3f), H - (dockBottom + dockH + 12.dp), ::play) { ShelfMemory.keep = true; nav.open(it) }
+                        tall -> TallCaption(items[selected], g, W, reserve, top - headerH, headerH, tallCaptionH) { ShelfMemory.keep = true; nav.open(it) }
+                        else -> Caption(items[selected], g, W, reserve, captionH) { ShelfMemory.keep = true; nav.open(it) }
                     }
                 }
             }
@@ -806,7 +851,7 @@ private fun SeasonBar(list: List<ShelfSeason>, current: String, width: Dp, leadi
                 Box(
                     Modifier.height(30.dp).clip(CircleShape)
                         .then(if (on) Modifier.background(goldBrush) else Modifier.background(white.copy(alpha = 0.08f)).border(0.6.dp, white.copy(alpha = 0.18f), CircleShape))
-                        .clickable { ShelfPreview.cancel(); open(SeriesRef(s.id, s.title, s.cover)) }.padding(horizontal = 14.dp),
+                        .clickable { ShelfPreview.cancel(); ShelfMemory.keep = true; open(SeriesRef(s.id, s.title, s.cover)) }.padding(horizontal = 14.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text("第${s.number}季", color = if (on) GD.ink.copy(alpha = 0.85f) else white.copy(alpha = 0.85f), fontSize = 13.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, maxLines = 1) }
             }

@@ -302,9 +302,26 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     fun release() {
         if (released) return
         saveProgress()
+        // 退出播放页时放到哪：专辑架盒面从这里接着放（不回退到旧断点）
+        current?.let { if (firstFrame) LastPlayed.set(it.seriesId, it.index, player.currentPosition) }
         released = true
         loadJob?.cancel()
         cancelPreload()
         player.release()
     }
+}
+
+/** 最近一次关掉播放页时停在哪（专辑架盒面接着放用） */
+object LastPlayed {
+    var seriesId: String? = null; private set
+    var index = 0; private set
+    var positionMs = 0L; private set
+    private var at = 0L
+    fun set(seriesId: String, index: Int, positionMs: Long) {
+        this.seriesId = seriesId; this.index = index; this.positionMs = positionMs
+        at = android.os.SystemClock.elapsedRealtime()
+    }
+    /** 这部剧刚从播放页退出来（多少毫秒内） */
+    fun fresh(seriesId: String, withinMs: Long): Boolean =
+        this.seriesId == seriesId && android.os.SystemClock.elapsedRealtime() - at < withinMs
 }
