@@ -160,10 +160,15 @@ import kotlin.math.sin
  * 停稳 2 秒盒面上放这部剧的片段（出声 / 自动播放两颗钮在胶囊左边）。
  */
 
-/** 首页样式：奈飞式（默认）/ 专辑。设置里切，切了首页立刻换 */
+/** 首页样式：专辑（默认）/ 奈飞式。设置里切，切了首页立刻换 */
 object HomeStyle {
     const val KEY = "home.style"
-    var shelf by mutableStateOf(App.prefs().getString(KEY, "shelf") == "shelf")
+    var shelf by mutableStateOf(run {
+        // 2.0：所有人首页统一切到专辑（只切一次，之后用户自己改的照旧）
+        val p = App.prefs()
+        if (!p.getBoolean("home.style.migrated.v2", false)) p.edit().putString(KEY, "shelf").putBoolean("home.style.migrated.v2", true).apply()
+        p.getString(KEY, "shelf") == "shelf"
+    })
         private set
     fun set(shelf: Boolean) {
         this.shelf = shelf
