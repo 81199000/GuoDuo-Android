@@ -1,5 +1,19 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.LocalFireDepartment
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateListOf
+import me.rrmm.guoduo.data.Review
+import me.rrmm.guoduo.data.SeriesInfo
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -62,8 +76,16 @@ import me.rrmm.guoduo.data.readable
 /** 上次看到哪：这一集还剩 5 秒以上才接着播，否则从头。 */
 fun Store.Item.resumeMs(): Long = if (durationMs > 0 && positionMs < durationMs - 5000) positionMs.toLong() else 0L
 
+/** 剧详情。选季在本页原地切换（同 iOS HGDetailView），不往返回栈里再压一层 */
 @Composable
 fun DetailScreen(ref: SeriesRef) {
+    var shown by remember(ref.id) { mutableStateOf(ref) }
+    var seasonSeed by remember(ref.id) { mutableStateOf<List<Repo.Season>>(emptyList()) }
+    key(shown.id) { DetailBody(shown, seasonSeed) { next, list -> seasonSeed = list; shown = next } }
+}
+
+@Composable
+private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSeason: (SeriesRef, List<Repo.Season>) -> Unit) {
     val nav = LocalNav.current
     val posture = LocalPosture.current
     val scope = rememberCoroutineScope()
@@ -72,6 +94,26 @@ fun DetailScreen(ref: SeriesRef) {
     var watched by remember { mutableStateOf<Store.Item?>(null) }
     var favorite by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
+    var info by remember { mutableStateOf<SeriesInfo?>(null) }
+    var seasons by remember { mutableStateOf(seasonSeed) }
+    var reviews by remember { mutableStateOf<List<Review>>(emptyList()) }
+    var reviewTotal by remember { mutableStateOf(0L) }
+
+    // 补充信息 / 选季 / 剧评：各自独立，哪个失败都不影响主体（同 iOS loadExtras）
+    LaunchedEffect(ref.id) { info = runCatching { Api.seriesInfo(ref.id) }.getOrNull() }
+    LaunchedEffect(ref.id) {
+        if (seasons.isEmpty()) {
+            for (n in 0 until 3) {
+                if (n > 0) kotlinx.coroutines.delay(2000)
+                val list = runCatching { Api.seasons(ref.id) }.getOrNull() ?: continue
+                if (list.size > 1) seasons = list.sortedBy { it.number }
+                break
+            }
+        }
+    }
+    LaunchedEffect(ref.id) {
+        runCatching { Api.reviews(ref.id, "") }.getOrNull()?.let { reviews = it.items; reviewTotal = it.total }
+    }
 
     LaunchedEffect(ref.id, attempt) {
         error = null
@@ -108,6 +150,7 @@ fun DetailScreen(ref: SeriesRef) {
                 first = {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Header(full, loaded, watched, favorite, play, toggleFavorite)
+                        Extras(full, loaded.intro, info, seasons, reviews, reviewTotal, onSwitchSeason, pad = true)
                     }
                 },
                 second = {
@@ -129,7 +172,11 @@ fun DetailScreen(ref: SeriesRef) {
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     // 网格自己有 16dp 边距，头部内部不再加
-                    Column { Header(full, loaded, watched, favorite, play, toggleFavorite, pad = false) }
+                    Column {
+                        Header(full, loaded, watched, favorite, play, toggleFavorite, pad = false)
+                        Extras(full, loaded.intro, info, seasons, reviews, reviewTotal, onSwitchSeason, pad = false)
+                        if (loaded.episodes.isNotEmpty()) Text("选集", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
+                    }
                 }
                 episodes(loaded.episodes, watched?.episodeIndex ?: -1, play)
             }
@@ -158,7 +205,6 @@ private fun Header(
     ref: SeriesRef, detail: Repo.Detail, watched: Store.Item?, favorite: Boolean,
     play: (Int) -> Unit, toggleFavorite: () -> Unit, pad: Boolean = true,
 ) {
-    var expanded by remember { mutableStateOf(false) }
     val side = if (pad) 16.dp else 0.dp
     Row(Modifier.fillMaxWidth().padding(horizontal = side)) {
         Cover(ref.cover, Modifier.width(112.dp).aspectRatio(3f / 4f).clip(RoundedCornerShape(GD.radius)))
@@ -169,11 +215,8 @@ private fun Header(
             val meta = listOfNotNull(
                 detail.episodeCount.takeIf { it > 0 }?.let { "全 $it 集" },
                 detail.rating.takeIf { it.isNotEmpty() && it != "0" }?.let { if (it.endsWith("分")) it else "$it 分" },
-                detail.heatText.takeIf { it.isNotEmpty() },
-                detail.hotTag.takeIf { it.isNotEmpty() },
             ).joinToString(" · ")
             if (meta.isNotEmpty()) Text(meta, color = GD.text2, fontSize = 13.sp)
-            if (detail.actors.isNotEmpty()) Text(detail.actors.joinToString(" / "), color = GD.text3, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -184,12 +227,144 @@ private fun Header(
         ) { play(resume ?: 0) }
         PillButton(if (favorite) "已追" else "追剧", if (favorite) Icons.Filled.Check else Icons.Filled.Add, GD.surfaceHigh, Modifier.weight(1f), onClick = toggleFavorite)
     }
-    if (detail.intro.isNotEmpty()) {
-        Text(
-            detail.intro, color = GD.text2, fontSize = 13.sp, lineHeight = 19.sp,
-            maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }.padding(horizontal = side).padding(bottom = 14.dp),
-        )
+}
+
+private fun bigCount(n: Long): String = when {
+    n >= 100_000_000 -> "%.1f亿".format(n / 1e8)
+    n >= 10_000 -> "${n / 10_000}万"
+    else -> "$n"
+}
+
+/** 详情补充区，排序同 iOS：信息 → 选季 → 介绍 → 剧评（之后是选集） */
+@Composable
+private fun Extras(
+    ref: SeriesRef, intro: String, info: SeriesInfo?, seasons: List<Repo.Season>, reviews: List<Review>, reviewTotal: Long,
+    onSwitchSeason: (SeriesRef, List<Repo.Season>) -> Unit, pad: Boolean,
+) {
+    val nav = LocalNav.current
+    val side = if (pad) 16.dp else 0.dp
+    Column(Modifier.fillMaxWidth().padding(horizontal = side), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        // 补充信息：热度 / 播放 / 在追 + 角标；主演；原著
+        if (info != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (info.heat.isNotEmpty() && info.heat != "0") Stat(Icons.Filled.LocalFireDepartment, info.heat.let { if (it.endsWith("热度")) it else it + "热度" })
+                if (info.plays > 0) Stat(Icons.Filled.PlayArrow, bigCount(info.plays) + "播放")
+                if (info.followers > 0) Stat(Icons.Filled.Favorite, bigCount(info.followers) + "在追")
+                if (info.badge.isNotEmpty()) Text(info.badge, color = GD.text, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(GD.accent).padding(horizontal = 6.dp, vertical = 2.dp))
+            }
+            if (info.actors.isNotEmpty()) Text("演员：${info.actors}", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (info.original.isNotEmpty()) Text(info.original, color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        // 选季：原地切换；还没分集的季只标「待上线」
+        if (seasons.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("选季", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                seasons.forEach { s ->
+                    val on = s.id == ref.id
+                    val pending = s.episodes == 0 && !on
+                    Text(
+                        if (pending) "第${s.number}季 待上线" else "第${s.number}季",
+                        color = when { on -> GD.text; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                        fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                        modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
+                            .clickable(enabled = !on && !pending) { onSwitchSeason(SeriesRef(s.id, s.title.ifEmpty { ref.title }, s.cover), seasons) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    )
+                }
+            }
+        }
+        // 介绍：默认 3 行，点开看全
+        if (intro.isNotEmpty()) {
+            var expanded by remember(ref.id) { mutableStateOf(false) }
+            Text(intro, color = GD.text2, fontSize = 13.sp, lineHeight = 19.sp,
+                maxLines = if (expanded) Int.MAX_VALUE else 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded })
+        }
+        // 剧评：标题行整行可点进全部，下面露 2 条热评
+        if (reviews.isNotEmpty()) Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth().clickable { nav.reviews(ref.id, ref.title) }, verticalAlignment = Alignment.CenterVertically) {
+                Text("剧评", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                Spacer(Modifier.width(6.dp))
+                Text("$reviewTotal", color = GD.text3, fontSize = 14.sp)
+                Spacer(Modifier.weight(1f))
+                Text("全部", color = GD.text2, fontSize = 14.sp)
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
+            }
+            reviews.take(2).forEach { ReviewRow(it, lines = 3) }
+        }
+        Spacer(Modifier.height(2.dp))
+    }
+}
+
+@Composable
+private fun Stat(icon: ImageVector, text: String) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, contentDescription = null, tint = GD.text2, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(3.dp))
+        Text(text, color = GD.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+    }
+}
+
+/** 一条剧评：头像 / 昵称 / 评分 / 点赞 / 正文 */
+@Composable
+fun ReviewRow(r: Review, lines: Int = Int.MAX_VALUE) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Cover(r.avatar, Modifier.size(30.dp).clip(CircleShape), requestWidthPx = 96)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(r.user, color = GD.text2, fontSize = 12.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                if (r.score > 0) { Spacer(Modifier.width(6.dp)); Text("${r.score}分", color = GD.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
+                Spacer(Modifier.weight(1f))
+                if (r.likes > 0) {
+                    Icon(Icons.Outlined.ThumbUp, contentDescription = null, tint = GD.text3, modifier = Modifier.size(12.dp))
+                    Spacer(Modifier.width(2.dp))
+                    Text(countText(r.likes), color = GD.text3, fontSize = 11.sp)
+                }
+            }
+            Text(r.text, color = GD.text, fontSize = 14.sp, lineHeight = 20.sp, maxLines = lines, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** 全部剧评：往下滚自动续页 */
+@Composable
+fun ReviewsScreen(id: String, title: String) {
+    val nav = LocalNav.current
+    val rows = remember(id) { mutableStateListOf<Review>() }
+    var total by remember(id) { mutableStateOf(0L) }
+    var cursor by remember(id) { mutableStateOf("") }
+    var more by remember(id) { mutableStateOf(true) }
+    var loading by remember(id) { mutableStateOf(false) }
+    var error by remember(id) { mutableStateOf<String?>(null) }
+    suspend fun load() {
+        if (loading || !more) return
+        loading = true
+        try {
+            val page = Api.reviews(id, cursor)
+            val seen = rows.mapTo(HashSet()) { it.id }
+            rows.addAll(page.items.filter { seen.add(it.id) })
+            if (page.total > 0) total = page.total
+            cursor = page.next
+            more = page.more && page.next.isNotEmpty() && page.items.isNotEmpty()
+        } catch (e: CancellationException) { throw e } catch (e: Throwable) { error = e.readable(); more = false } finally { loading = false }
+    }
+    LaunchedEffect(id) { load() }
+    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
+            Text(if (total > 0) "剧评 $total" else "剧评", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            if (error != null && rows.isEmpty()) item { Text(error ?: "", color = GD.text2, fontSize = 14.sp) }
+            items(rows, key = { it.id }) { ReviewRow(it) }
+            if (more) item {
+                Box(Modifier.fillMaxWidth().height(44.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = GD.text2, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                    LaunchedEffect(cursor) { load() }
+                }
+            }
+        }
     }
 }
 

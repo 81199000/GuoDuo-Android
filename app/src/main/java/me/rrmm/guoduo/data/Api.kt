@@ -1,6 +1,8 @@
 package me.rrmm.guoduo.data
 
 import ink.pengfei.lvguo.App
+import ink.pengfei.lvguo.core.CoreBridge
+import org.json.JSONObject
 import ink.pengfei.lvguo.media.PlaybackCompatibility
 import ink.pengfei.lvguo.media.VideoDecoderSupport
 import ink.pengfei.lvguo.model.Series
@@ -41,6 +43,9 @@ data class PlaySource(val url: String, val vid: String, val definition: String, 
 
 data class Comment(val id: String, val user: String, val avatar: String, val text: String, val likes: Long)
 data class CommentPage(val items: List<Comment>, val total: Long, val next: String, val more: Boolean)
+data class SeriesInfo(val heat: String, val plays: Long, val followers: Long, val badge: String, val rating: String, val status: String, val actors: String, val original: String)
+data class Review(val id: String, val user: String, val avatar: String, val text: String, val likes: Long, val score: Int)
+data class ReviewPage(val items: List<Review>, val total: Long, val next: String, val more: Boolean)
 
 fun Throwable.readable(): String = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
 
@@ -83,12 +88,38 @@ object Api {
 
     /** 按题材筛出来的一页 */
     suspend fun themePage(type: String, board: String, group: String, id: String, offset: Int, session: String): Browse.Result =
-        io { Browse.categoryPage(type, board, org.json.JSONObject().put(group, id), offset, session) }
+        io { Browse.categoryPage(type, board, JSONObject().put(group, id), offset, session) }
 
     suspend fun feed(offset: Int, first: Boolean): Browse.Result =
         io { Browse.forYou(Browse.CH_RECOMMEND, offset, first) }
 
     suspend fun detail(id: String): Repo.Detail = io { Repo.detail(id) }
+
+    /** 详情补充信息（同 iOS 详情页 infoBlock）：热度 / 播放 / 在追 / 角标 / 主演 / 原著 */
+    suspend fun seriesInfo(id: String): SeriesInfo = io {
+        val d = CoreBridge.call("detail", JSONObject().put("id", id)).optJSONObject("detail") ?: JSONObject()
+        val cast = d.optJSONArray("cast")
+        val names = (0 until (cast?.length() ?: 0)).mapNotNull { cast?.optJSONObject(it)?.optString("name")?.trim()?.takeIf { n -> n.isNotEmpty() } }
+        val actors = d.optJSONArray("actors")
+        val fallback = (0 until (actors?.length() ?: 0)).mapNotNull { actors?.optString(it)?.trim()?.takeIf { n -> n.isNotEmpty() && !n.endsWith("出品") } }
+        SeriesInfo(
+            heat = d.optString("heat"), plays = d.optLong("plays"), followers = d.optLong("follows"),
+            badge = d.optString("tag"), rating = d.optString("rating"), status = d.optString("statusText"),
+            actors = names.ifEmpty { fallback }.joinToString(" / "), original = d.optString("originalBook"),
+        )
+    }
+
+    /** 整部剧的剧评（带评分），同 iOS 详情页「剧评」：核心 comments 不带 vid 就是整部剧的 */
+    suspend fun reviews(id: String, cursor: String): ReviewPage = io {
+        val res = CoreBridge.call("comments", JSONObject().put("id", id).put("vid", "").put("cursor", cursor))
+        val rows = res.optJSONArray("items")
+        val items = (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it) }.mapNotNull {
+            val text = it.optString("text").trim()
+            if (text.isEmpty()) null else Review(it.optString("id").ifEmpty { text.take(12) }, it.optString("user", "红果用户").ifEmpty { "红果用户" },
+                it.optString("avatar"), text, it.optLong("likes"), it.optInt("rating", it.optString("score").toIntOrNull() ?: 0))
+        }
+        ReviewPage(items, res.optLong("total", res.optLong("comment_cnt")), res.optString("cursor"), res.optBoolean("has_more"))
+    }
 
     /** 同系列的各季（专辑首页盒子下面的选季） */
     suspend fun seasons(id: String): List<Repo.Season> = io { Repo.seasons(id, "") }

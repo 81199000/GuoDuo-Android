@@ -61,6 +61,8 @@ sealed interface Route {
     data object Feedback : Route
     data object MyFeedback : Route
     data class FeedbackDetail(val id: String) : Route
+    /** 整部剧的剧评（同 iOS HGReviewsScreen） */
+    data class Reviews(val id: String, val title: String) : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -89,6 +91,7 @@ class Nav(private val stack: SnapshotStateList<Route>) {
     fun feedback() { if (stack.lastOrNull() != Route.Feedback) stack.add(Route.Feedback) }
     fun myFeedback() { if (stack.lastOrNull() != Route.MyFeedback) stack.add(Route.MyFeedback) }
     fun feedbackDetail(id: String) { stack.add(Route.FeedbackDetail(id)) }
+    fun reviews(id: String, title: String) { stack.add(Route.Reviews(id, title)) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -145,6 +148,7 @@ fun AppRoot(activity: Activity) {
                         Route.Feedback -> FeedbackScreen()
                         Route.MyFeedback -> MyFeedbackScreen()
                         is Route.FeedbackDetail -> FeedbackDetailScreen(top.id)
+                        is Route.Reviews -> ReviewsScreen(top.id, top.title)
                     }
                 }
             }
