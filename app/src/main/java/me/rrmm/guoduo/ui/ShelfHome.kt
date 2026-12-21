@@ -556,9 +556,11 @@ fun ShelfHome() {
             detectTapGestures { p ->
                 val list = items ?: return@detectTapGestures
                 if (dockOpen || list.isEmpty() || abs(p.y - g.cy) > g.h / 2 + 10 * dp) return@detectTapGestures
-                val base = selected.toFloat()
+                // pointerInput 的块只在 key 变化时重建，外面的 selected 会停在旧值（翻盒后点哪都播第一盒）；这里现取当前位置
+                val cur = position.value.roundToInt().coerceIn(0, list.size - 1)
+                val base = cur.toFloat()
                 val best = g.visible(base, list.size).minByOrNull { abs(g.cx + g.x(it - base) - p.x) } ?: return@detectTapGestures
-                if (best != selected) scope.launch { position.animateTo(best.toFloat(), spring(dampingRatio = 0.86f, stiffness = 190f)) }
+                if (best != cur) scope.launch { position.animateTo(best.toFloat(), spring(dampingRatio = 0.86f, stiffness = 190f)) }
                 play(list[best])
             }
         }
