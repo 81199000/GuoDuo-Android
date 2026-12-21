@@ -122,7 +122,7 @@ fun MineScreen() {
     BoxWithConstraints(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().padding(end = LocalTabInsets.current.end)) {
         // 封面宽约 110（外屏一排 3 个），列数按宽度自适应
         val columns = (((maxWidth - 32.dp + 10.dp) / 120.dp).toInt()).coerceAtLeast(3)
-        val quickPerRow = if ((maxWidth - 32.dp - 30.dp) / 4 >= 88.dp) 4 else 2
+        val quickPerRow = if (LocalPosture.current.wide) 4 else 2
         LazyVerticalGrid(
             columns = GridCells.Fixed(columns),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp + LocalTabInsets.current.bottom),
@@ -153,7 +153,7 @@ fun MineScreen() {
                     Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
                         Stat(history.size, "历史"); Stat(favorites.size, "追剧"); Stat(likedSeries.size, "点赞")
                     }
-                    // 四张快捷卡按可用宽度平分：够宽一排四张，窄屏两排各两张，不再横向溢出
+                    // 四张快捷卡平分宽度：宽屏一排四张，窄屏两排各两张，字全显示
                     val unread = me.rrmm.guoduo.data.Feedback.unreadCount
                     val quicks: List<@Composable (Modifier) -> Unit> = listOf(
                         { m -> Quick("追剧", "${favorites.size} 部", m) { shelf = Shelf.Favorites; managing = false } },
