@@ -175,8 +175,9 @@ private fun Tabs(tab: Tab, onTab: (Tab) -> Unit, content: @Composable (Tab) -> U
     val nav = LocalNav.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val left = NavPrefs.left
-    // 标签页外层已经让开了左右安全区：这里按安全区里面算
-    val reserve = navReserve(left, insideSafe = true)
+    // 标签页外层已经让开了左右安全区：这里按安全区里面算。
+    // 窄屏（直板机竖屏、折叠屏外屏）胶囊直接浮在内容上面，不让位；宽屏照旧让出一条
+    val reserve = if (LocalPosture.current.wide) navReserve(left, insideSafe = true) else 0.dp
     Box(Modifier.fillMaxSize()) {
         // 胶囊在左：内容从左边让开；在右：交给各页按 end 让
         Box(Modifier.fillMaxSize().padding(start = if (left) reserve else 0.dp)) {
