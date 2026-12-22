@@ -26,6 +26,7 @@ import android.net.Uri
 import android.content.Intent
 import android.app.Activity
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.InstallMobile
 import me.rrmm.guoduo.data.TvStore
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FormatListNumbered
@@ -251,6 +252,8 @@ fun SettingsScreen() {
                         }
                     }
                     Group("连电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
+                        SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装果多 TV 到电视", "手机直接给安卓电视装，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
+                        Divider()
                         val tvs = TvStore.devices
                         if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
                         tvs.forEachIndexed { i, tv ->
@@ -263,13 +266,18 @@ fun SettingsScreen() {
                     if (loggedIn) Group("账号", footer = "退出后观看记录和收藏仍保留在这台设备，云端的不受影响。") {
                         SettingRow(Icons.AutoMirrored.Filled.Logout, GD.settingRed, "退出登录", Session.profile().name.ifEmpty { null }, onClick = { confirmLogout = true }) { Chevron() }
                     }
-                    Group("反馈") {
+                    Group("反馈与通知") {
                         SettingRow(Icons.Filled.Feedback, GD.settingBlue, "问题反馈", "遇到 Bug 或有建议，告诉我们", onClick = { nav.feedback() }) { Chevron() }
                         Divider()
                         SettingRow(Icons.Filled.Inbox, GD.settingBlue, "我的反馈", "查看处理进度和开发者回复", onClick = { nav.myFeedback() }) {
                             val unread = me.rrmm.guoduo.data.Feedback.unreadCount
                             if (unread > 0) Text("$unread", color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).padding(horizontal = 7.dp, vertical = 1.dp))
+                            Chevron()
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "通知", "新功能、使用教程", onClick = { nav.notices() }) {
+                            if (me.rrmm.guoduo.data.Notices.unread > 0) Box(Modifier.size(8.dp).background(GD.accent, RoundedCornerShape(4.dp)))
                             Chevron()
                         }
                     }
@@ -279,27 +287,12 @@ fun SettingsScreen() {
                             Chevron()
                         }
                     }
-                    Group("关于", footer = "果多是自由软件，按 GPL-3.0 协议发布：拿到安装包的人有权拿到对应源码。源码和安装包放在同一个下载地址，第三方声明在源码包里。") {
-                        SettingRow(Icons.Filled.Info, GD.settingGray, "果多") {
-                            Text("v${BuildConfig.VERSION_NAME}（${BuildConfig.VERSION_CODE}）", color = GD.text2, fontSize = 15.sp)
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Sync, GD.settingGray, "检查更新", onClick = { (context as? Activity)?.let { Updater.onSettingsClick(it) } }) {
-                            Text(Updater.label(), color = if (Updater.phase == Updater.Phase.Idle) GD.text2 else GD.accent, fontSize = 15.sp)
+                    Group("关于") {
+                        SettingRow(Icons.Filled.Info, GD.settingGray, "关于果多", "关注我们、检查更新、历史版本、源码", onClick = { nav.about() }) {
+                            Text(if (Updater.phase == Updater.Phase.Idle) "v${BuildConfig.VERSION_NAME}" else Updater.label(),
+                                color = if (Updater.phase == Updater.Phase.Idle) GD.text2 else GD.accent, fontSize = 15.sp)
                             Chevron()
                         }
-                        Divider()
-                        SettingRow(Icons.Filled.Download, GD.settingGray, "这一版的源码", "跟安装包放在一起，点了用浏览器下载", onClick = {
-                            try {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://dl.oneduo.app/guoduo/android/v${BuildConfig.VERSION_NAME}/guoduo-android-${BuildConfig.VERSION_NAME}-src.tar.gz")))
-                            } catch (_: Throwable) { }
-                        }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.Memory, GD.settingGray, "取源核心", "hongguo-drama · GPL-3.0") {
-                            Text(CoreBridge.version().ifEmpty { "未启动" }, color = GD.text2, fontSize = 15.sp)
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Code, GD.settingGray, "开源致谢", "绿果TV（取源、播放、存储）· Media3 · Coil · Jetpack Compose") { }
                     }
                     BrandFooter(Modifier.padding(top = 28.dp))
                 }
@@ -357,20 +350,20 @@ fun SettingsScreen() {
 
 /** 一组：灰色小标题 + 圆角卡片 + 灰色说明 */
 @Composable
-private fun Group(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
+internal fun Group(title: String, footer: String? = null, content: @Composable ColumnScope.() -> Unit) {
     Text(title, color = GD.text2, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 7.dp))
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GD.surface), content = content)
     if (footer != null) Text(footer, color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
 }
 
 @Composable
-private fun Divider() {
+internal fun Divider() {
     // 分隔线从标题那一列开始，不顶到图标下面（同苹果设置）
     Box(Modifier.padding(start = 59.dp).fillMaxWidth().height(0.5.dp).background(GD.surfaceHigh))
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     icon: ImageVector, tint: Color, title: String, subtitle: String? = null,
     onClick: (() -> Unit)? = null, trailing: @Composable () -> Unit,
 ) {
@@ -391,7 +384,7 @@ private fun SettingRow(
 
 /** 右边的「当前值 ↕」，点了弹菜单选 */
 @Composable
-private fun MenuValue(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
+internal fun MenuValue(options: List<String>, selected: Int, onPick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
         Row(Modifier.clip(RoundedCornerShape(8.dp)).clickable { open = true }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -407,12 +400,12 @@ private fun MenuValue(options: List<String>, selected: Int, onPick: (Int) -> Uni
 }
 
 @Composable
-private fun Chevron() {
+internal fun Chevron() {
     Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(20.dp))
 }
 
 @Composable
-private fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+internal fun Toggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     Switch(
         checked = checked, onCheckedChange = onChange,
         colors = SwitchDefaults.colors(

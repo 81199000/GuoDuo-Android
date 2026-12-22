@@ -48,6 +48,9 @@ object GD {
     val shelfIcon = Color(0xFFF2C780)
     val shelfCase = Color(0xFF292929)
     val ink = Color(0xFF000000)
+    /** 关于页抖音卡的青、红 */
+    val douyinCyan = Color(0xFF26F2ED)
+    val douyinRed = Color(0xFFFF2B54)
     /** 下胶囊可选底色（同 iOS DYNavTint，取系统色的夜晚值） */
     val navBlack = Color(0xFF000000)
     val navWhite = Color(0xFFFFFFFF)

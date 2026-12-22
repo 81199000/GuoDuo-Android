@@ -185,7 +185,8 @@ fun MineScreen() {
                         Quick(Icons.Outlined.Download, "下载", if (busy > 0) "$busy 集下载中" else if (Offline.all.isEmpty()) "管理离线" else Offline.sizeText(), desc = "离线下载管理") { nav.offline() }
                         Quick(Icons.Outlined.Storage, "储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.settings() }
                         val unread = me.rrmm.guoduo.data.Feedback.unreadCount
-                        Quick(Icons.Outlined.Settings, "设置", if (unread > 0) "反馈有进度" else "播放 / 关于", dot = unread > 0) { nav.settings() }
+                        val news = me.rrmm.guoduo.data.Notices.unread
+                        Quick(Icons.Outlined.Settings, "设置", if (unread > 0) "反馈有进度" else if (news > 0) "有新通知" else "播放 / 关于", dot = unread + news > 0) { nav.settings() }
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Shelf.entries.forEach { t ->

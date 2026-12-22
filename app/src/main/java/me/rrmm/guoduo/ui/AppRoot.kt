@@ -67,6 +67,9 @@ sealed interface Route {
     data object Offline : Route
     data object Remote : Route
     data object Storage : Route
+    data object Notices : Route
+    data object About : Route
+    data object TvInstall : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -102,6 +105,9 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun offline() { if (stack.lastOrNull() != Route.Offline) stack.add(Route.Offline) }
     fun remote() { if (stack.lastOrNull() != Route.Remote) stack.add(Route.Remote) }
     fun storage() { if (stack.lastOrNull() != Route.Storage) stack.add(Route.Storage) }
+    fun notices() { if (stack.lastOrNull() != Route.Notices) stack.add(Route.Notices) }
+    fun about() { if (stack.lastOrNull() != Route.About) stack.add(Route.About) }
+    fun tvInstall() { if (stack.lastOrNull() != Route.TvInstall) stack.add(Route.TvInstall) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -163,9 +169,13 @@ fun AppRoot(activity: Activity) {
                         Route.Offline -> OfflineScreen()
                         Route.Remote -> RemoteScreen()
                         Route.Storage -> StorageScreen()
+                        Route.Notices -> NoticesScreen()
+                        Route.About -> AboutScreen()
+                        Route.TvInstall -> TvInstallScreen()
                     }
                 }
             }
+            NoticeHost(quiet = onMedia)
             UpdateHost(activity, quiet = onMedia)
         }
     }

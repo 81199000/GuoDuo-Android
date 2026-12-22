@@ -141,6 +141,8 @@ private fun TvPicker(onPick: (RemoteTv) -> Unit) {
         if (busy) Text("正在连接…", color = GD.text2, fontSize = 13.sp)
         note?.let { Text(it, color = GD.accent, fontSize = 13.sp) }
         Text("手机和电视要在同一个 Wi-Fi，电视上要先装好果多 TV。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp)
+        val nav = LocalNav.current
+        Text("电视上还没有？现在装一个", color = GD.accent, fontSize = 14.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { nav.tvInstall() }.padding(vertical = 8.dp))
     }
 }
 
@@ -161,7 +163,7 @@ private fun TvLine(tv: RemoteTv, action: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PlainField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, secret: Boolean = false) {
+internal fun PlainField(value: String, onChange: (String) -> Unit, hint: String, modifier: Modifier, secret: Boolean = false) {
     androidx.compose.foundation.text.BasicTextField(
         value, onChange, singleLine = true,
         textStyle = androidx.compose.ui.text.TextStyle(color = GD.text, fontSize = 14.sp),
@@ -173,7 +175,7 @@ private fun PlainField(value: String, onChange: (String) -> Unit, hint: String, 
 }
 
 @Composable
-private fun Pill(text: String, onClick: () -> Unit) {
+internal fun Pill(text: String, onClick: () -> Unit) {
     Text(text, color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp))
 }
