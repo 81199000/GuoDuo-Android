@@ -71,6 +71,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import ink.pengfei.lvguo.App
+import ink.pengfei.lvguo.net.Repo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
@@ -93,16 +94,36 @@ fun SeriesPlayerScreen(route: Route.Player) {
     var page by rememberSaveable { mutableIntStateOf(route.index) }
     var positionMs by rememberSaveable { mutableLongStateOf(route.positionMs) }
 
+    // 现在放的是哪一季：播完自动接季、选集里换季都会变，去详情再回来还停在换过去的那季
+    var seriesId by rememberSaveable { mutableStateOf(route.ref.id) }
+    var seasons by remember { mutableStateOf<List<Repo.Season>>(emptyList()) }
+
+    suspend fun load(ref: SeriesRef): List<PlayItem> {
+        val detail = Api.detail(ref.id)
+        if (detail.episodes.isEmpty()) throw java.io.IOException("这部剧暂时没有可播放的分集")
+        val title = detail.title.takeIf { it.isNotEmpty() } ?: ref.title
+        val cover = ref.cover.takeIf { it.isNotEmpty() } ?: detail.cover
+        return detail.episodes.mapIndexed { i, e ->
+            PlayItem(ref.id, title, cover, i, e.index.takeIf { it > 0 } ?: (i + 1), e.vid, detail.episodes.size, track = true, intro = detail.intro ?: "")
+        }
+    }
+    /** 同系列各季（按季号排）；偶尔失败，隔 2 秒再试 */
+    suspend fun findSeasons(id: String): List<Repo.Season> {
+        if (seasons.any { it.id == id }) return seasons
+        for (n in 0 until 3) {
+            if (n > 0) delay(2000)
+            val found = try { Api.seasons(id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { continue }
+            seasons = found.sortedBy { it.number }
+            break
+        }
+        return seasons
+    }
+    LaunchedEffect(seriesId) { findSeasons(seriesId) }
+
     LaunchedEffect(route.ref.id, attempt) {
         error = null
         try {
-            val detail = Api.detail(route.ref.id)
-            if (detail.episodes.isEmpty()) throw java.io.IOException("这部剧暂时没有可播放的分集")
-            val title = detail.title.takeIf { it.isNotEmpty() } ?: route.ref.title
-            val cover = route.ref.cover.takeIf { it.isNotEmpty() } ?: detail.cover
-            items = detail.episodes.mapIndexed { i, e ->
-                PlayItem(route.ref.id, title, cover, i, e.index.takeIf { it > 0 } ?: (i + 1), e.vid, detail.episodes.size, track = true, intro = detail.intro ?: "")
-            }
+            items = load(if (seriesId == route.ref.id) route.ref else SeriesRef(seriesId, "", ""))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -121,6 +142,13 @@ fun SeriesPlayerScreen(route: Route.Player) {
                 onBack = { nav.back() },
                 onDetail = { nav.detailFromPlayer(SeriesRef(it.seriesId, it.title, it.cover)) },
                 onLeave = { p, ms -> page = p; positionMs = ms },
+                seasons = seasons,
+                nextSeason = { id ->
+                    val all = findSeasons(id)
+                    all.firstOrNull { it.id == id }?.let { now -> all.firstOrNull { it.number > now.number && it.episodes > 0 } }
+                },
+                loadSeason = { s -> load(SeriesRef(s.id, s.title ?: "", s.cover ?: "")) },
+                onSeries = { fresh -> seriesId = fresh.first().seriesId; items = fresh },
             )
             error != null -> {
                 ErrorBox(error ?: "") { attempt++ }
@@ -389,6 +417,11 @@ fun PlayerPager(
     /** 推荐流里在选集上点了某一集 */
     onPlayEpisode: (PlayItem, Int) -> Unit = { _, _ -> },
     onLeave: (page: Int, positionMs: Long) -> Unit = { _, _ -> },
+    /** 同系列各季（选集面板里换季用）；下面三个只有剧集页给 */
+    seasons: List<Repo.Season> = emptyList(),
+    nextSeason: suspend (seriesId: String) -> Repo.Season? = { null },
+    loadSeason: suspend (Repo.Season) -> List<PlayItem> = { emptyList() },
+    onSeries: (List<PlayItem>) -> Unit = {},
 ) {
     val context = LocalContext.current
     val posture = LocalPosture.current
@@ -399,8 +432,42 @@ fun PlayerPager(
     var started by remember { mutableStateOf(false) }
     val leave by rememberUpdatedState(onLeave)
     val nearEnd by rememberUpdatedState(onNearEnd)
-    val count by rememberUpdatedState(items.size)
-    val itemsLatest by rememberUpdatedState(items)
+    // 现在的分集列表。退到后台时界面不重组，换季后靠界面更新会一直是旧的，所以换季时直接写这里
+    var itemsLatest by remember { mutableStateOf(items) }
+    LaunchedEffect(items) { itemsLatest = items }
+    val findNext by rememberUpdatedState(nextSeason)
+    val fetchSeason by rememberUpdatedState(loadSeason)
+    val swapSeries by rememberUpdatedState(onSeries)
+    // 换季途中：播放器已经在放新一季的这一集，等列表换好、页码跳过去之前，翻页逻辑不许插手
+    var pendingKey by remember { mutableStateOf<String?>(null) }
+    var switching by remember { mutableStateOf(false) }
+
+    /** 换到另一季。auto = 本季播完自动接（从第 1 集放）；手动选的接着上次看到的地方 */
+    suspend fun switchSeason(season: Repo.Season, auto: Boolean) {
+        if (switching) return
+        switching = true
+        try {
+            val old = holder.current
+            ui.flash(if (auto) "本季已播完 · 正在加载第 ${season.number} 季" else "正在加载第 ${season.number} 季")
+            var list: List<PlayItem> = emptyList()
+            for (n in 0 until 3) {
+                if (n > 0) delay(2000)
+                list = try { fetchSeason(season) } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
+                if (list.isNotEmpty()) break
+            }
+            if (list.isEmpty()) { ui.flash("第 ${season.number} 季加载失败"); return }
+            // 加载这会儿用户自己翻走 / 拖回去接着看了：不抢
+            if (holder.current !== old || (auto && holder.playing)) return
+            val seen = if (auto) null else try { Api.watched(season.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+            val target = seen?.episodeIndex?.let { list.getOrNull(it) } ?: list.first()
+            android.util.Log.i("GuoDuo", "换到第${season.number}季 第${target.number}集 ${if (auto) "自动" else "手动"}")
+            pendingKey = target.key
+            if (Listen.active) Listen.autoAdvanced = true
+            itemsLatest = list
+            holder.play(target, if (seen != null && target.index == seen.episodeIndex) seen.resumeMs() else 0L)
+            swapSeries(list)
+        } finally { switching = false }
+    }
 
     val split = posture.split?.takeIf { it.separating }
     val tabletop = split != null && !split.vertical
@@ -410,8 +477,14 @@ fun PlayerPager(
     DisposableEffect(Unit) {
         holder.onEnded = {
             scope.launch {
-                val next = pager.currentPage + 1
-                if (next >= count) return@launch
+                // 按正在放的那集算下一集，不看页码：听书在后台换过集后页码还停在原处
+                val playing = holder.current ?: return@launch
+                val at = itemsLatest.indexOfFirst { it.key == playing.key }
+                val next = (if (at >= 0) at else pager.currentPage) + 1
+                if (next >= itemsLatest.size) {
+                    if (series) findNext(playing.seriesId)?.let { switchSeason(it, auto = true) }
+                    return@launch
+                }
                 // 退到后台（听书）时 Compose 不出帧，翻页动画会一直挂着：直接给播放器换下一集，回前台再让页码追上来
                 val target = itemsLatest.getOrNull(next) ?: return@launch
                 if (Listen.active) {
@@ -486,8 +559,18 @@ fun PlayerPager(
     }
 
 
+    // 换季：新列表到了就把页码跳到播放器正在放的那集
+    LaunchedEffect(items, pendingKey) {
+        val key = pendingKey ?: return@LaunchedEffect
+        val idx = items.indexOfFirst { it.key == key }
+        if (idx < 0) return@LaunchedEffect
+        pager.scrollToPage(idx)
+        pendingKey = null
+    }
+
     // 翻到哪一屏就播哪一屏
-    LaunchedEffect(pager.settledPage, items.size) {
+    LaunchedEffect(pager.settledPage, items.size, pendingKey) {
+        if (pendingKey != null) return@LaunchedEffect
         val item = items.getOrNull(pager.settledPage) ?: return@LaunchedEffect
         if (Listen.autoAdvanced) return@LaunchedEffect
         if (holder.current?.key != item.key) {
@@ -549,6 +632,8 @@ fun PlayerPager(
         if (series) scope.launch { pager.scrollToPage(index) } else item?.let { onPlayEpisode(it, index) }
     }
 
+    val pickSeason: (Repo.Season) -> Unit = { s -> ui.episodes = false; scope.launch { switchSeason(s, auto = false) } }
+
     // 选集：剧集页打开选集，推荐流里是「看全集」= 这部剧的详情（同 iOS openAllEpisodes）
     val episodes: () -> Unit = { ui.more = false; if (series) ui.episodes = true else detail() }
     val video: @Composable (Boolean) -> Unit = { console ->
@@ -569,7 +654,7 @@ fun PlayerPager(
                 when {
                     ui.cast -> CastPanel(ui, Modifier.fillMaxSize().background(GD.bg).padding(top = 12.dp)) { ui.cast = false }
                     ui.comments -> commentsPane()
-                    ui.episodes && item != null -> EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) })
+                    ui.episodes && item != null -> EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason)
                     else -> ConsolePane(
                         ui = ui, item = item,
                         onBack = onBack,
@@ -585,7 +670,7 @@ fun PlayerPager(
             first = { video(false) },
             second = {
                 if (ui.comments) commentsPane()
-                else if (item != null) EpisodePane(item, series, items, onClose = null, onPick = pick)
+                else if (item != null) EpisodePane(item, series, items, onClose = null, onPick = pick, seasons = seasons, onSeason = pickSeason)
             },
         )
         sidePane -> Row(Modifier.fillMaxSize()) {
@@ -616,7 +701,7 @@ fun PlayerPager(
         if (ui.episodes && item != null && !book) Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.episodes = false })
             Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) })
+                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason)
             }
         }
     }

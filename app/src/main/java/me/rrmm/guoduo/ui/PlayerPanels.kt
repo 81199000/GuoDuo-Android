@@ -283,7 +283,10 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit, onBack: (() ->
 
 /** 右半屏（书本姿态常驻）或下半屏（桌面姿态点「选集」）的选集。推荐流里点了是打开那部剧的那一集。 */
 @Composable
-fun EpisodePane(item: PlayItem, series: Boolean, items: List<PlayItem>, onClose: (() -> Unit)?, onPick: (Int) -> Unit) {
+fun EpisodePane(
+    item: PlayItem, series: Boolean, items: List<PlayItem>, onClose: (() -> Unit)?, onPick: (Int) -> Unit,
+    seasons: List<ink.pengfei.lvguo.net.Repo.Season> = emptyList(), onSeason: (ink.pengfei.lvguo.net.Repo.Season) -> Unit = {},
+) {
     val total = if (series) items.size else item.total
     val state = rememberLazyGridState()
     LaunchedEffect(item.key) { if (item.index in 0 until total) state.scrollToItem(item.index) }
@@ -296,6 +299,24 @@ fun EpisodePane(item: PlayItem, series: Boolean, items: List<PlayItem>, onClose:
             Text(item.title, color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             Text("共 $total 集", color = GD.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
             if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起选集", tint = GD.text2) }
+        }
+        // 多季剧：直接在这里换季，不用退回详情
+        if (series && seasons.size > 1) androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
+        ) {
+            items(seasons.size, key = { seasons[it].id }) { i ->
+                val s = seasons[i]
+                val on = s.id == item.seriesId
+                val pending = s.episodes == 0 && !on
+                Text(
+                    if (pending) "第${s.number}季 待上线" else "第${s.number}季",
+                    color = when { on -> GD.text; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                    fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
+                        .clickable(enabled = !on && !pending) { onSeason(s) }.padding(horizontal = 14.dp, vertical = 7.dp),
+                )
+            }
         }
         LazyVerticalGrid(
             columns = GridCells.Adaptive(56.dp), state = state,
