@@ -176,7 +176,7 @@ internal fun PlainField(value: String, onChange: (String) -> Unit, hint: String,
 
 @Composable
 internal fun Pill(text: String, onClick: () -> Unit) {
-    Text(text, color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.Medium,
+    Text(text, color = GD.onMedia, fontSize = 14.sp, fontWeight = FontWeight.Medium,
         modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp))
 }
 

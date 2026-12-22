@@ -47,6 +47,7 @@ internal fun openLink(context: Context, url: String): Boolean = try {
 } catch (_: Throwable) { false }
 
 /** 正文里只认 **加粗** 和 [文字](链接)（链接只留文字，跳转走按钮） */
+@Composable
 private fun rich(s: String): AnnotatedString = buildAnnotatedString {
     s.replace(Regex("\\[([^\\]]+)]\\([^)]+\\)"), "$1").split("**").forEachIndexed { i, part ->
         if (i % 2 == 1) withStyle(SpanStyle(fontWeight = FontWeight.SemiBold, color = GD.text)) { append(part) } else append(part)

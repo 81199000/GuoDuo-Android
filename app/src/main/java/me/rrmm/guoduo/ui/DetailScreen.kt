@@ -217,7 +217,7 @@ fun EpisodeCell(number: Int, selected: Boolean, onClick: () -> Unit) {
         Modifier.aspectRatio(1.25f).clip(RoundedCornerShape(GD.radiusSmall))
             .background(if (selected) GD.accent else GD.surfaceHigh).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text("$number", color = GD.text, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
+    ) { Text("$number", color = if (selected) GD.onMedia else GD.text, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
 }
 
 @Composable
@@ -270,7 +270,7 @@ private fun Extras(
                 if (info.heat.isNotEmpty() && info.heat != "0") Stat(Icons.Filled.LocalFireDepartment, info.heat.let { if (it.endsWith("热度")) it else it + "热度" })
                 if (info.plays > 0) Stat(Icons.Filled.PlayArrow, bigCount(info.plays) + "播放")
                 if (info.followers > 0) Stat(Icons.Filled.Favorite, bigCount(info.followers) + "在追")
-                if (info.badge.isNotEmpty()) Text(info.badge, color = GD.text, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                if (info.badge.isNotEmpty()) Text(info.badge, color = GD.onMedia, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(GD.accent).padding(horizontal = 6.dp, vertical = 2.dp))
             }
             if (info.actors.isNotEmpty()) Text("演员：${info.actors}", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -285,7 +285,7 @@ private fun Extras(
                     val pending = s.episodes == 0 && !on
                     Text(
                         if (pending) "第${s.number}季 待上线" else "第${s.number}季",
-                        color = when { on -> GD.text; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                        color = when { on -> GD.onMedia; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
                             .clickable(enabled = !on && !pending) { onSwitchSeason(SeriesRef(s.id, s.title.ifEmpty { ref.title }, s.cover), seasons) }
@@ -390,12 +390,13 @@ fun ReviewsScreen(id: String, title: String) {
 
 @Composable
 fun PillButton(text: String, icon: ImageVector, fill: Color, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    val ink = if (!enabled) GD.text3 else if (fill == GD.accent) GD.onMedia else GD.text
     Row(
         modifier.height(44.dp).clip(RoundedCornerShape(GD.radius)).background(if (enabled) fill else GD.surface).clickable(enabled = enabled, onClick = onClick),
         horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(icon, contentDescription = null, tint = if (enabled) GD.text else GD.text3)
+        Icon(icon, contentDescription = null, tint = ink)
         Spacer(Modifier.width(4.dp))
-        Text(text, color = if (enabled) GD.text else GD.text3, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text, color = ink, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

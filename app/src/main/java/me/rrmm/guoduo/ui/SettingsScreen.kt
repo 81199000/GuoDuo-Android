@@ -17,6 +17,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Dashboard
 import me.rrmm.guoduo.update.Updater
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -108,7 +109,7 @@ private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to
 
 /**
  * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
- * 只放安卓版真有的功能；外观这组等对应功能做了再加。
+ * 只放安卓版真有的功能。
  */
 @Composable
 fun SettingsScreen() {
@@ -150,9 +151,18 @@ fun SettingsScreen() {
             item {
                 Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
                     Text("设置", color = GD.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                    Group("首页") {
-                        SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页样式", if (HomeStyle.shelf) "影碟盒架：左右翻盒子，点盒子直接播" else null) {
-                            MenuValue(listOf("奈飞", "专辑"), if (HomeStyle.shelf) 1 else 0) { HomeStyle.set(it == 1) }
+                    val styles = listOf(HomeStyle.NETFLIX, HomeStyle.CLASSIC, HomeStyle.SHELF)
+                    Group("外观", footer = when (HomeStyle.style) {
+                        HomeStyle.CLASSIC -> "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
+                        HomeStyle.SHELF -> "专辑：一排影碟盒左右翻，点中间那盒播放。专辑架和播放页一直是夜晚色。"
+                        else -> "奈飞：大海报 + 一行一个榜单，横着滑。"
+                    }) {
+                        SettingRow(Icons.Filled.Contrast, GD.settingGray, "外观") {
+                            MenuValue(Appearance.entries.map { it.title }, Appearance.current.ordinal) { Appearance.set(Appearance.entries[it]) }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页主题") {
+                            MenuValue(listOf("奈飞", "红果", "专辑"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
                         }
                     }
                     Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回，双指上 / 下滑按上面设置。") {

@@ -62,7 +62,7 @@ fun SeriesCard(ref: SeriesRef, width: Dp?, sub: String = "", rank: Int = 0, onCl
             if (rank > 0) {
                 Text(
                     "$rank",
-                    color = GD.text, fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                    color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .padding(6.dp)
                         .background(if (rank <= 3) GD.accent else GD.scrim, RoundedCornerShape(GD.radiusSmall))

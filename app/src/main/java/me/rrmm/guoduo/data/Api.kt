@@ -86,6 +86,28 @@ object Api {
             .map { Theme(it.optString("label"), it.optString("id"), board.optString("id"), group.optString("name")) }
     }
 
+    data class FilterItem(val id: String, val name: String)
+    data class FilterGroup(val name: String, val items: List<FilterItem>)
+    data class FilterBoard(val id: String, val name: String, val groups: List<FilterGroup>)
+
+    /** 某个分区的全部榜单和各榜能用的筛选组（红果首页的分类标签、筛选页用） */
+    suspend fun filterBoards(type: String): List<FilterBoard> = io {
+        fun org.json.JSONArray?.objects() = (0 until (this?.length() ?: 0)).mapNotNull { this?.optJSONObject(it) }
+        Browse.categoryOptions(type).optJSONArray("boards").objects().map { b ->
+            FilterBoard(b.optString("id"), b.optString("label"), b.optJSONArray("groups").objects().map { g ->
+                FilterGroup(g.optString("name"), g.optJSONArray("items").objects()
+                    .map { FilterItem(it.optString("id"), it.optString("label")) }.filter { it.id.isNotEmpty() && it.name != "全部" && it.name != "不限" })
+            }.filter { it.items.isNotEmpty() })
+        }
+    }
+
+    /** 某个榜里按几组条件一起筛 */
+    suspend fun filterPage(type: String, board: String, picked: Map<String, String>, offset: Int, session: String): Browse.Result =
+        io { Browse.categoryPage(type, board, JSONObject(picked), offset, session) }
+
+    /** 红果首页各频道的推荐流（16 找剧 / 39 真人剧 / 36 漫剧） */
+    suspend fun channelFeed(channel: String, offset: Int): Browse.Result = io { Browse.forYou(channel, offset, offset == 0) }
+
     /** 按题材筛出来的一页 */
     suspend fun themePage(type: String, board: String, group: String, id: String, offset: Int, session: String): Browse.Result =
         io { Browse.categoryPage(type, board, JSONObject().put(group, id), offset, session) }

@@ -116,7 +116,7 @@ private fun OfflinePicker(ref: SeriesRef, detail: Repo.Detail, watched: Int?) {
                             .clickable(enabled = !done && !busy) { picked = if (on) picked - i else picked + i },
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("${ep.index.takeIf { it > 0 } ?: (i + 1)}", color = if (on || !(done || busy)) GD.text else GD.text3, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
+                        Text("${ep.index.takeIf { it > 0 } ?: (i + 1)}", color = if (on) GD.onMedia else if (!(done || busy)) GD.text else GD.text3, fontSize = 14.sp, modifier = Modifier.padding(vertical = 10.dp))
                         if (done) Icon(Icons.Filled.CheckCircle, null, tint = GD.text2, modifier = Modifier.align(Alignment.TopEnd).padding(3.dp).size(10.dp))
                     }
                 }
@@ -125,7 +125,7 @@ private fun OfflinePicker(ref: SeriesRef, detail: Repo.Detail, watched: Int?) {
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(GD.radius)).background(if (picked.isEmpty()) GD.surfaceHigh else GD.accent)
                     .clickable(enabled = picked.isNotEmpty()) { enqueue(picked.sorted()); picked = emptySet(); custom = false }.padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center,
-            ) { Text(if (picked.isEmpty()) "选择要下载的集" else "下载 ${picked.size} 集", color = GD.text, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
+            ) { Text(if (picked.isEmpty()) "选择要下载的集" else "下载 ${picked.size} 集", color = if (picked.isEmpty()) GD.text else GD.onMedia, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
         }
         Text("视频只存在果多里，不进相册、不能导出；在「我的 → 下载」里管理和清理。", color = GD.text3, fontSize = 11.sp, lineHeight = 15.sp)
     }

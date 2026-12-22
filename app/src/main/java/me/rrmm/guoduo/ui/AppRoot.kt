@@ -70,6 +70,10 @@ sealed interface Route {
     data object Notices : Route
     data object About : Route
     data object TvInstall : Route
+    /** 红果首页进的排行榜；upcoming = 只看预约榜 */
+    data class Rank(val zone: String = "all", val upcoming: Boolean = false) : Route
+    /** 红果首页进的筛选；fresh = 「新剧」，落在新剧榜 */
+    data class Find(val fresh: Boolean = false) : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -95,6 +99,8 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
         }
         stack.add(Route.Player(ref, index, positionMs))
     }
+    fun rank(route: Route.Rank) { stack.add(route) }
+    fun find(route: Route.Find) { stack.add(route) }
     fun board(route: Route.Board) { stack.add(route) }
     fun settings() { if (stack.lastOrNull() != Route.Settings) stack.add(Route.Settings) }
     fun login() { if (stack.lastOrNull() != Route.Login) stack.add(Route.Login) }
@@ -120,10 +126,26 @@ val LocalNav = staticCompositionLocalOf<Nav> { error("Nav 未提供") }
 
 @Composable
 fun AppRoot(activity: Activity) {
+    val stack = remember { mutableStateListOf<Route>() }
+    val tab = rememberSaveable { mutableStateOf(Tab.Home) }
+    // 画面类界面（播放页、专辑架）不跟白天走，连同里面弹出的面板一直是夜晚色，同 iOS
+    val top = stack.lastOrNull()
+    val media = top is Route.Player || (top == null && (tab.value == Tab.Feed || (tab.value == Tab.Home && HomeStyle.showsShelf)))
+    val dark = media || Appearance.dark()
+    LaunchedEffect(dark) {
+        androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView).run {
+            isAppearanceLightStatusBars = !dark
+            isAppearanceLightNavigationBars = !dark
+        }
+    }
+    Themed(dark) { Root(activity, stack, tab) }
+}
+
+@Composable
+private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: androidx.compose.runtime.MutableState<Tab>) {
     val info = rememberLayoutInfo(activity)
     val density = LocalDensity.current
-    val stack = remember { mutableStateListOf<Route>() }
-    var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    var tab by tabState
     val nav = remember { Nav(stack) { tab == Tab.Home } }
     LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
@@ -172,6 +194,8 @@ fun AppRoot(activity: Activity) {
                         Route.Notices -> NoticesScreen()
                         Route.About -> AboutScreen()
                         Route.TvInstall -> TvInstallScreen()
+                        is Route.Rank -> RankScreen(top)
+                        is Route.Find -> FindScreen(top)
                     }
                 }
             }

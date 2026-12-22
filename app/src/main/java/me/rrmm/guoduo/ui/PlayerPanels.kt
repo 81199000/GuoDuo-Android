@@ -331,7 +331,7 @@ fun EpisodePane(
                 val pending = s.episodes == 0 && !on
                 Text(
                     if (pending) "第${s.number}季 待上线" else "第${s.number}季",
-                    color = when { on -> GD.text; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                    color = when { on -> GD.onMedia; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
                         .clickable(enabled = !on && !pending) { onSeason(s) }.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -350,7 +350,7 @@ fun EpisodePane(
                 Box(
                     Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else GD.surfaceHigh).clickable { onPick(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text("$number", color = GD.text, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
+                ) { Text("$number", color = if (on) GD.onMedia else GD.text, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }
         }
     }

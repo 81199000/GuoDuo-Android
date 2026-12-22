@@ -183,7 +183,7 @@ fun MineScreen() {
                             if (off) "${Offline.playable.size} 部可看" else "飞行模式看", on = off, desc = "离线播放模式") { Offline.switchMode(!off) }
                         val busy = Offline.all.sumOf { it.pendingCount }
                         Quick(Icons.Outlined.Download, "下载", if (busy > 0) "$busy 集下载中" else if (Offline.all.isEmpty()) "管理离线" else Offline.sizeText(), desc = "离线下载管理") { nav.offline() }
-                        Quick(Icons.Outlined.Storage, "储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.settings() }
+                        Quick(Icons.Outlined.Storage, "储存", cache?.let { "缓存 ${bytesText(it)}" } ?: "清理缓存") { nav.storage() }
                         val unread = me.rrmm.guoduo.data.Feedback.unreadCount
                         val news = me.rrmm.guoduo.data.Notices.unread
                         Quick(Icons.Outlined.Settings, "设置", if (unread > 0) "反馈有进度" else if (news > 0) "有新通知" else "播放 / 关于", dot = unread + news > 0) { nav.settings() }

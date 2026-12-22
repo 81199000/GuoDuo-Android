@@ -82,14 +82,15 @@ import java.util.Locale
 
 // 问题反馈三页：写反馈 / 我的反馈 / 反馈详情（+ 补充说明）。排法、文案照 iOS FCFeedback.swift。
 
-private val statusTint = mapOf(
+private val statusTint: Map<String, Color> @Composable get() = mapOf(
     "received" to GD.text2, "working" to GD.settingBlue, "cannot_reproduce" to GD.settingOrange,
     "fixed" to GD.settingGreen, "closed" to GD.text3,
 )
 
+@Composable
 private fun stageTint(s: String): Color = when (s) {
     "investigating" -> GD.settingBlue
-    "merge_pending" -> Color(0xFFBF5AF2)
+    "merge_pending" -> GD.navPurple
     "merged", "released" -> GD.settingGreen
     "no_fix" -> GD.settingOrange
     "closed" -> GD.text3

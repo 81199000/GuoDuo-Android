@@ -283,15 +283,15 @@ internal suspend fun heroTint(context: Context, cover: String?): Color? = withCo
     Color.hsv(hsv[0], (hsv[1] * 1.25f + 0.1f).coerceAtMost(1f), (hsv[2] * 0.55f).coerceIn(0.16f, 0.42f))
 }
 
-private val headerBar = Color(0xFF232323)
 private val pillShape = RoundedCornerShape(12.dp)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen() {
-    // 首页样式：奈飞式（默认）/ 专辑（影碟盒架），设置里切
+    // 首页样式：专辑（影碟盒架，默认）/ 奈飞式 / 红果瀑布流，设置里切
     // 同 iOS：离线模式强制专辑架，只摆下好的剧
-    if (HomeStyle.shelf || me.rrmm.guoduo.data.Offline.mode) { ShelfHome(); return }
+    if (HomeStyle.showsShelf) { ShelfHome(); return }
+    if (HomeStyle.style == HomeStyle.CLASSIC) { ClassicHome(); return }
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -335,7 +335,7 @@ fun HomeScreen() {
         val posterW = if (wide) 132.dp else ((w - 16.dp) / 2.5f - 8.dp).coerceAtLeast(110.dp)
         val heroW = if (wide) w - 32.dp else (w - 32.dp).coerceAtMost(520.dp)
         // 大海报主色从顶上铺下来，往下渐变成底色；滚走后淡掉
-        val shade by animateColorAsState(tint ?: GD.bg, tween(400), label = "tint")
+        val shade by animateColorAsState(tint?.copy(alpha = if (LocalDark.current) 1f else 0.28f) ?: GD.bg, tween(400), label = "tint")
         val shadeAlpha by animateFloatAsState(if (scrolled) 0.35f else 1f, tween(200), label = "tintAlpha")
         Box(Modifier.fillMaxSize().alpha(shadeAlpha).background(Brush.verticalGradient(0f to shade, 0.7f to GD.bg)))
 
@@ -438,7 +438,7 @@ private fun Header(width: Dp, zone: String, scrolled: Boolean, chipsHidden: Bool
         Modifier.fillMaxWidth()
             // 整条顶栏的高度（含状态栏那截）。只记药丸完全展开时的：内容顶边按它留，收起时内容不跳
             .onSizeChanged { if (!chipsHidden && chipH == 36.dp) onHeight(with(density) { it.height.toDp() }) }
-            .background(headerBar.copy(alpha = barAlpha)).statusBarsPadding()
+            .background(GD.headerBar.copy(alpha = barAlpha)).statusBarsPadding()
             .padding(start = 16.dp, end = 16.dp + rail, top = 6.dp, bottom = 10.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
