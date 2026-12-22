@@ -66,6 +66,7 @@ sealed interface Route {
     data class Reviews(val id: String, val title: String) : Route
     data object Offline : Route
     data object Remote : Route
+    data object Storage : Route
     /** 「查看全部」/ 题材列表：zone 里的 board 榜；group 非空 = 再按 {group: option} 筛；fixed = 不能换榜（即将上线） */
     data class Board(val title: String, val zone: String, val board: String, val group: String = "", val option: String = "", val fixed: Boolean = false) : Route
 }
@@ -97,6 +98,7 @@ class Nav(private val stack: SnapshotStateList<Route>) {
     fun reviews(id: String, title: String) { stack.add(Route.Reviews(id, title)) }
     fun offline() { if (stack.lastOrNull() != Route.Offline) stack.add(Route.Offline) }
     fun remote() { if (stack.lastOrNull() != Route.Remote) stack.add(Route.Remote) }
+    fun storage() { if (stack.lastOrNull() != Route.Storage) stack.add(Route.Storage) }
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -157,6 +159,7 @@ fun AppRoot(activity: Activity) {
                         is Route.Reviews -> ReviewsScreen(top.id, top.title)
                         Route.Offline -> OfflineScreen()
                         Route.Remote -> RemoteScreen()
+                        Route.Storage -> StorageScreen()
                     }
                 }
             }

@@ -2,6 +2,7 @@
 
 package me.rrmm.guoduo.player
 
+import ink.pengfei.lvguo.App
 import android.content.Context
 import android.net.Uri
 import androidx.media3.database.StandaloneDatabaseProvider
@@ -11,7 +12,9 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheWriter
-import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheEvictor
+import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.SimpleCache
 import ink.pengfei.lvguo.net.RedFruitUserAgent
 import java.io.File
@@ -27,6 +30,43 @@ object MediaCache {
     /** 预加载下一集开头多少字节：720p 短剧大约是前 10~15 秒 */
     const val PRELOAD_BYTES = 2_500_000L
     private const val MAX_BYTES = 300L * 1024 * 1024
+
+    /** 播放缓存上限（MB，同 iOS）：-1 = 默认；0 = 关闭（只留正在看的和预加载的下一集） */
+    const val LIMIT_KEY = "cache_limit_mb"
+    private fun limitBytes(): Long = App.prefs().getInt(LIMIT_KEY, -1).let { if (it < 0) MAX_BYTES else it * 1024L * 1024 }
+
+    /** 正在看的和下一集：不淘汰 */
+    @Volatile private var playingKey: String? = null
+    @Volatile private var nextKey: String? = null
+    fun markPlaying(url: String) { playingKey = key(Uri.parse(url)) }
+    fun markNext(url: String?) { nextKey = url?.let { key(Uri.parse(it)) } }
+
+    /** 超过上限从最久没看的清起；上限随时能改，所以不用自带的固定上限淘汰器。回调都在缓存自己的锁里 */
+    private object Evictor : CacheEvictor {
+        private val spans = java.util.TreeSet<CacheSpan> { a, b ->
+            if (a.lastTouchTimestamp != b.lastTouchTimestamp) a.lastTouchTimestamp.compareTo(b.lastTouchTimestamp) else a.compareTo(b)
+        }
+        private var size = 0L
+        override fun requiresCacheSpanTouches() = true
+        override fun onCacheInitialized() {}
+        override fun onStartFile(cache: Cache, key: String, position: Long, length: Long) { if (length != androidx.media3.common.C.LENGTH_UNSET.toLong()) trim(cache, length) }
+        override fun onSpanAdded(cache: Cache, span: CacheSpan) { if (spans.add(span)) size += span.length; trim(cache, 0) }
+        override fun onSpanRemoved(cache: Cache, span: CacheSpan) { if (spans.remove(span)) size -= span.length }
+        override fun onSpanTouched(cache: Cache, oldSpan: CacheSpan, newSpan: CacheSpan) { onSpanRemoved(cache, oldSpan); onSpanAdded(cache, newSpan) }
+        fun trim(cache: Cache, need: Long) {
+            val limit = limitBytes()
+            while (size + need > limit) {
+                val old = spans.firstOrNull { it.key != playingKey && it.key != nextKey } ?: return
+                cache.removeSpan(old)
+            }
+        }
+    }
+
+    /** 改了上限 / 换了集：马上按上限清一遍（IO 线程调用） */
+    fun enforce(context: Context) {
+        val c = cache(context.applicationContext)
+        synchronized(c) { Evictor.trim(c, 0) }
+    }
     const val DIR = "video_cache"
 
     @Volatile private var cache: SimpleCache? = null
@@ -34,7 +74,7 @@ object MediaCache {
     private fun cache(context: Context): SimpleCache = cache ?: synchronized(this) {
         cache ?: SimpleCache(
             File(context.cacheDir, DIR),
-            LeastRecentlyUsedCacheEvictor(MAX_BYTES),
+            Evictor,
             StandaloneDatabaseProvider(context),
         ).also { cache = it }
     }

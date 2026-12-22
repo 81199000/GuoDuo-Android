@@ -61,6 +61,7 @@ import androidx.compose.material.icons.filled.Feedback
 import androidx.compose.material.icons.filled.Inbox
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material3.AlertDialog
@@ -119,10 +120,9 @@ fun SettingsScreen() {
     var defaultRate by remember { mutableStateOf(prefs.getFloat(DEFAULT_RATE_KEY, 1f)) }
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
     var listen by remember { mutableStateOf(Listen.on) }
+    var playCard by remember { mutableStateOf(Listen.card) }
     val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var cache by remember { mutableStateOf<Long?>(null) }
-    var cacheVersion by remember { mutableIntStateOf(0) }
-    var confirmClear by remember { mutableStateOf(false) }
     var confirmLogout by remember { mutableStateOf(false) }
     var loggedIn by remember { mutableStateOf(Session.loggedIn()) }
     DisposableEffect(Unit) {
@@ -134,7 +134,7 @@ fun SettingsScreen() {
     var gestureGuide by remember { mutableStateOf(false) }
     var tintPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(cacheVersion) {
+    LaunchedEffect(Unit) {
         cache = try { Api.cacheBytes(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
 
@@ -192,6 +192,10 @@ fun SettingsScreen() {
                                 // 第一次打开时要通知权限，通知栏才有播放控制（Android 13+）
                                 if (it && android.os.Build.VERSION.SDK_INT >= 33) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
                             }
+                        }
+                        Divider()
+                        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "锁屏播放卡片", "听书时在锁屏和通知栏显示播放控制；关闭后只留一条普通通知，耳机按键也不控制播放") {
+                            Toggle("锁屏播放卡片", playCard) { playCard = it; prefs.edit().putBoolean(Listen.CARD_KEY, it).apply() }
                         }
                         Divider()
                         SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
@@ -270,7 +274,7 @@ fun SettingsScreen() {
                         }
                     }
                     Group("存储") {
-                        SettingRow(Icons.Filled.Storage, GD.settingGreen, "清理缓存", "封面缓存，清了不影响观看记录", onClick = { confirmClear = true }) {
+                        SettingRow(Icons.Filled.Storage, GD.settingGreen, "缓存管理", "占用明细、播放缓存上限、清理", onClick = { nav.storage() }) {
                             Text(cache?.let { bytesText(it) } ?: "…", color = GD.text2, fontSize = 15.sp)
                             Chevron()
                         }
@@ -315,20 +319,6 @@ fun SettingsScreen() {
             }) { Text("退出登录", color = GD.accent) }
         },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消", color = GD.text2) } },
-    )
-
-    if (confirmClear) AlertDialog(
-        onDismissRequest = { confirmClear = false },
-        containerColor = GD.surfaceHigh,
-        title = { Text("清理缓存", color = GD.text) },
-        text = { Text("清掉封面缓存${cache?.let { "（${bytesText(it)}）" } ?: ""}。观看记录、收藏、点赞不受影响。", color = GD.text2) },
-        confirmButton = {
-            TextButton(onClick = {
-                confirmClear = false
-                scope.launch { try { Api.clearCache(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { }; cacheVersion++ }
-            }) { Text("清理", color = GD.accent) }
-        },
-        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消", color = GD.text2) } },
     )
 
     // 菜单胶囊颜色（同 iOS DYNavTint：十五档，自定义填 #RRGGBB）

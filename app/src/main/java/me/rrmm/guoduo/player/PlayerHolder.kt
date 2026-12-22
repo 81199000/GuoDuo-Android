@@ -166,6 +166,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         loadJob = scope.launch {
             try {
                 val source = Api.source(item)
+                MediaCache.markPlaying(source.url)
+                App.io().execute { try { MediaCache.enforce(appContext) } catch (_: Throwable) { } }
                 warm = MediaCache.preloadable(source.url) && MediaCache.cachedBytes(appContext, source.url) > 0
                 vid = source.vid; definition = source.definition; definitions = source.available
                 player.setMediaItem(
@@ -224,6 +226,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
             try {
                 val source = Api.source(next)
                 if (!MediaCache.preloadable(source.url)) return@launch
+                MediaCache.markNext(source.url)
                 if (MediaCache.cachedBytes(appContext, source.url) >= MediaCache.PRELOAD_BYTES) return@launch
                 val writer = MediaCache.writer(appContext, source.url)
                 preloadWriter = writer

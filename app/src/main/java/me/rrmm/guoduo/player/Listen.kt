@@ -21,6 +21,10 @@ object Listen {
 
     val on: Boolean get() = App.prefs().getBoolean(KEY, false)
 
+    /** 「锁屏播放卡片」开关（同 iOS，默认开）：关掉后锁屏和通知栏不出播放控制，耳机按键也不管播放 */
+    const val CARD_KEY = "now_playing_card"
+    val card: Boolean get() = App.prefs().getBoolean(CARD_KEY, true)
+
     /** 服务从这里拿播放器；只有退到后台的那段时间才有 */
     @Volatile internal var player: Player? = null
     private var controller: ListenableFuture<MediaController>? = null
