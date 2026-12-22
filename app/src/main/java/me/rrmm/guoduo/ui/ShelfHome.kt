@@ -405,7 +405,7 @@ private object ShelfPreview {
         job = scope.launch {
             try {
                 // 刚从播放页退回来：从播放页停下的那一集那一秒接着放，别回到旧断点
-                val (index, at) = if (LastPlayed.fresh(it.id, 30 * 60_000L)) LastPlayed.index to LastPlayed.positionMs else startPoint(it)
+                val (index, at) = if (LastPlayed.fresh(it.id, 30 * 60_000L)) downloadedPoint(it.id, LastPlayed.index to LastPlayed.positionMs) else startPoint(it)
                 val d = Api.detail(it.id)
                 if (d.episodes.isEmpty()) return@launch
                 val i = index.coerceIn(0, d.episodes.lastIndex)
@@ -475,12 +475,15 @@ private object ShelfPreview {
             val seen = try { Api.watched(it.id) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
             (seen?.episodeIndex?.coerceAtLeast(0) ?: 0) to (seen?.resumeMs() ?: 0L)
         }
-        // 离线模式：断点那集没下就跳到下好的那集开头
-        if (Offline.mode) Offline.entry(it.id)?.let { e ->
-            val i = Offline.firstDownloaded(it.id, e.episodes.map { ep -> ep.vid }, point.first) ?: return point
-            return if (i == point.first) point else i to 0L
-        }
-        return point
+        return downloadedPoint(it.id, point)
+    }
+
+    /** 离线模式：断点那集没下就跳到下好的那集开头 */
+    private fun downloadedPoint(id: String, point: Pair<Int, Long>): Pair<Int, Long> {
+        if (!Offline.mode) return point
+        val e = Offline.entry(id) ?: return point
+        val i = Offline.firstDownloaded(id, e.episodes.map { ep -> ep.vid }, point.first) ?: return point
+        return if (i == point.first) point else i to 0L
     }
 }
 
