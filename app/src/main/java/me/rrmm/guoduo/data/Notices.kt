@@ -41,9 +41,8 @@ data class Notice(val id: String, val title: String, val body: String, val date:
  */
 object Notices {
     private const val URL_ = "https://dl.oneduo.app/oneduo/notices.json"
+    /** 只收点名发给安卓版的，和没写名单（发给所有 App）的；写 guoduo 的是给 iOS 版的 */
     private const val APP = "guoduo-android"
-    /** 名单里写 guoduo 的是发给所有果多用户的，安卓版也收 */
-    private const val FAMILY = "guoduo"
     private const val READ = "od_notice_read_v1"
     private const val SHOWN = "od_notice_shown_v1"
     private const val CACHE = "od_notice_cache_v1"
@@ -115,11 +114,9 @@ object Notices {
 
     internal fun applies(o: JSONObject, version: String): Boolean {
         val apps = o.strings("apps")
-        if (apps.isNotEmpty() && APP !in apps && FAMILY !in apps) return false
+        if (apps.isNotEmpty() && APP !in apps) return false
         val rules = o.optJSONObject("versions") ?: return true
-        if (rules.has(APP)) return matches(rules.text(APP), version)
-        // 只给 iOS 版限了版本号的，是说 iOS 那一版的事：两边版本号不是一回事，不拿来比
-        return APP in apps || !rules.has(FAMILY)
+        return !rules.has(APP) || matches(rules.text(APP), version)
     }
 
     /** "<2.3.0"、">=2.0 <3" 这样的条件，空格隔开的要同时满足 */
