@@ -51,6 +51,7 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.CropPortrait
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Fullscreen
@@ -224,6 +225,7 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit, onBack: (() -> Unit)?): List<NavMoreItem> = buildList {
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
+    add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
     add(NavMoreItem("tv", "投到电视", Icons.Filled.Tv) { ui.openCast() })
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
@@ -274,6 +276,7 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit, onBack: (() ->
                     add { m -> MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = m) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku } }
                     add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
                     add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
+                    add { m -> MoreItem(Icons.Filled.CropPortrait, if (ui.minimal) "退出极简" else "极简模式", on = ui.minimal, modifier = m) { ui.sub = null; ui.toggleMinimal() } }
                     add { m -> MoreItem(Icons.Filled.Tv, "投到电视", modifier = m) { ui.openCast() } }
                     add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
                     if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
