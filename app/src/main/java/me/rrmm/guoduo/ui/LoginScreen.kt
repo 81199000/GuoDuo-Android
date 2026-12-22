@@ -154,7 +154,10 @@ private fun PhonePane(onDone: () -> Unit, onUseQr: () -> Unit) {
     val cooldown = if (sentAt == 0L) 0 else (60 - (now - sentAt) / 1000).toInt().coerceAtLeast(0)
 
     fun fail(t: Throwable, fallback: String) {
-        status = (t.message?.takeIf { it.isNotBlank() } ?: fallback) + " · 可改用「扫码登录」"
+        // 核心的网络错误会带上整条请求网址，用户看不懂，换成人话
+        val raw = t.message?.takeIf { it.isNotBlank() } ?: fallback
+        val text = if ("error sending request" in raw) "连不上红果服务器，请换个网络，或关掉去广告 / 代理后再试" else raw
+        status = "$text · 可改用「扫码登录」"
     }
 
     fun send() {
