@@ -81,6 +81,7 @@ import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.data.SeriesRef
 import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.player.PlayerHolder
+import me.rrmm.guoduo.player.PlayerRelay
 
 // MARK: 入口一：一部剧的播放页（上下滑切集）
 
@@ -131,6 +132,8 @@ fun SeriesPlayerScreen(route: Route.Player) {
         }
     }
 
+    // 详情还没拉到就退出了：盒面交过来的播放器没人接，关掉
+    DisposableEffect(Unit) { onDispose { if (items == null) PlayerRelay.drop() } }
     val list = items
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         when {
@@ -436,7 +439,12 @@ fun PlayerPager(
     val posture = LocalPosture.current
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = startPage) { items.size }
-    val holder = remember { PlayerHolder(context.applicationContext, scope) }
+    val nav = LocalNav.current
+    val holder = remember {
+        val first = items.getOrNull(startPage)
+        val relay = if (series && first != null) PlayerRelay.takeForPage(first.seriesId, first.index) else null
+        PlayerHolder(context.applicationContext, scope, relay)
+    }
     val ui = remember { PlayerUi(holder, scope) }
     var started by remember { mutableStateOf(false) }
     val leave by rememberUpdatedState(onLeave)
@@ -507,7 +515,7 @@ fun PlayerPager(
                 }
             }
         }
-        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release(); ui.landscape(false, say = false) }
+        onDispose { Immersive.lastClean = ui.clean; leave(pager.currentPage, holder.positionMs); Listen.detach(); holder.release(toShelf = series && nav.atHome && HomeStyle.shelf && App.prefs().getBoolean("shelf.autoplay", true)); ui.landscape(false, say = false) }
     }
     // 画中画：小窗只算「暂停」不算「停止」，画面接着播；把小窗关掉才会走到下面的 ON_STOP 停下
     val activity = remember(context) { context.findActivity() }

@@ -78,7 +78,10 @@ enum class Tab(val label: String, val icon: ImageVector) {
     Mine("我的", Icons.Filled.Person),
 }
 
-class Nav(private val stack: SnapshotStateList<Route>) {
+class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -> Boolean = { false }) {
+    /** 现在露在最上面的是首页标签 */
+    val atHome: Boolean get() = stack.isEmpty() && homeTab()
+
     fun open(ref: SeriesRef) { if (ref.id.isNotEmpty()) stack.add(Route.Detail(ref)) }
     fun play(ref: SeriesRef, index: Int, positionMs: Long = 0) {
         if (ref.id.isEmpty()) return
@@ -114,9 +117,9 @@ fun AppRoot(activity: Activity) {
     val info = rememberLayoutInfo(activity)
     val density = LocalDensity.current
     val stack = remember { mutableStateListOf<Route>() }
-    val nav = remember { Nav(stack) }
-    LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
+    val nav = remember { Nav(stack) { tab == Tab.Home } }
+    LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
     val onMedia = stack.lastOrNull() is Route.Player || (stack.isEmpty() && tab == Tab.Feed)
     // 横屏时让开侧面的挖孔和三键导航；竖屏这两项都是 0（播放页例外，见下）

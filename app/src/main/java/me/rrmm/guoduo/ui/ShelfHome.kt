@@ -131,10 +131,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
 import ink.pengfei.lvguo.App
@@ -151,7 +149,11 @@ import me.rrmm.guoduo.data.Api
 import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.data.SeriesRef
 import me.rrmm.guoduo.data.ref
-import me.rrmm.guoduo.player.MediaCache
+import me.rrmm.guoduo.player.Handoff
+import me.rrmm.guoduo.player.PlayerRelay
+import me.rrmm.guoduo.player.mediaItem
+import me.rrmm.guoduo.player.newPlayer
+import me.rrmm.guoduo.data.PlaySource
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -338,18 +340,51 @@ private object ShelfPreview {
     /** 盒面正在放第几集 */
     private var index = 0
 
-    private fun player(context: Context): ExoPlayer = player ?: ExoPlayer.Builder(context.applicationContext)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
-        .build().also { p ->
-            p.repeatMode = Player.REPEAT_MODE_ONE   // 放完从头再来，盒面上一直有画面
-            p.addListener(object : Player.Listener { override fun onRenderedFirstFrame() { ready = true } })
-            player = p
-        }
+    private var source: PlaySource? = null
+    /** 这段是从播放页接回来的：画面本来就在放，淡入要快 */
+    var relayed by mutableStateOf(false)
+        private set
+    private val frameListener = object : Player.Listener { override fun onRenderedFirstFrame() { ready = true } }
+
+    private fun player(context: Context): ExoPlayer = player ?: newPlayer(context.applicationContext, focus = false).also { p ->
+        p.repeatMode = Player.REPEAT_MODE_ONE   // 放完从头再来，盒面上一直有画面
+        p.addListener(frameListener)
+        player = p
+    }
+
+    /** 点进播放页：正放着的这台整个交出去，声音画面不断。没在放这部就返回 null */
+    fun handoff(seriesId: String): Handoff? {
+        val p = player ?: return null
+        val s = source ?: return null
+        if (id != seriesId || !ready) return null
+        val h = Handoff(p, seriesId, index, s)
+        if (!h.alive) return null
+        p.removeListener(frameListener); p.removeListener(sizeListener)
+        player = null; source = null
+        job?.cancel(); job = null
+        id = null; ready = false
+        return h
+    }
+
+    /** 从播放页退回来：接着放同一台 */
+    private fun adopt(h: Handoff, muted: Boolean) {
+        player?.release()
+        val p = h.player
+        player = p; source = h.source; index = h.index
+        ready = false; relayed = true
+        p.addListener(frameListener); p.addListener(sizeListener)
+        sizeListener.onVideoSizeChanged(p.videoSize)
+        p.volume = if (muted) 0f else 1f
+        p.playWhenReady = true
+        view?.let { p.setVideoTextureView(it) }
+        id = h.seriesId
+        android.util.Log.i("GuoDuo", "盒面接回播放器 第${h.index + 1}集 ${p.currentPosition}ms")
+    }
 
     fun cancel() {
         job?.cancel(); job = null
         player?.stop(); player?.clearMediaItems()
-        id = null; ready = false
+        id = null; ready = false; source = null; relayed = false
     }
 
     fun setMuted(muted: Boolean) { player?.volume = if (muted) 0f else 1f }
@@ -360,6 +395,7 @@ private object ShelfPreview {
 
     fun start(context: Context, it: ShelfItem, muted: Boolean) {
         cancel()
+        PlayerRelay.takeForShelf(it.id)?.let { h -> adopt(h, muted); return }
         job = scope.launch {
             try {
                 // 刚从播放页退回来：从播放页停下的那一集那一秒接着放，别回到旧断点
@@ -368,17 +404,19 @@ private object ShelfPreview {
                 if (d.episodes.isEmpty()) return@launch
                 val i = index.coerceIn(0, d.episodes.lastIndex)
                 val ep = d.episodes[i]
-                val source = Api.source(PlayItem(it.id, it.ref.title, it.ref.cover, i, ep.index, ep.vid, d.episodes.size, track = false))
+                val item = PlayItem(it.id, it.ref.title, it.ref.cover, i, ep.index.takeIf { n -> n > 0 } ?: (i + 1), ep.vid, d.episodes.size, track = false)
+                val source = Api.source(item)
                 val p = player(context)
                 p.removeListener(sizeListener); p.addListener(sizeListener)
                 view?.let { v -> p.setVideoTextureView(v) }
-                p.setMediaItem(MediaItem.fromUri(source.url))
+                p.setMediaItem(mediaItem(item, source))
                 p.volume = if (muted) 0f else 1f
                 p.prepare()
                 if (at > 1000) p.seekTo(at)
                 android.util.Log.i("GuoDuo", "盒面起播 ${it.ref.title} 第${i + 1}集 从${at}ms")
                 p.playWhenReady = true
                 this@ShelfPreview.index = i
+                this@ShelfPreview.source = source
                 id = it.id
             } catch (e: CancellationException) {
                 throw e
@@ -521,6 +559,7 @@ fun ShelfHome() {
         if (busy) return
         busy = true
         val spot = ShelfPreview.spot(it.id)
+        ShelfPreview.handoff(it.id)?.let { h -> PlayerRelay.toPage(h) }
         ShelfPreview.cancel()
         ShelfMemory.keep = true
         scope.launch {
@@ -570,9 +609,12 @@ fun ShelfHome() {
         if (j >= 0 && !dragging && j != selected) position.snapTo(j.toFloat())
         if (list.isNotEmpty()) restored = true
     }
-    LaunchedEffect(settledId, restored) { if (restored) settledId?.let { ShelfMemory.anchorId = it } }
+    LaunchedEffect(settledId, restored) { if (restored && position.value.roundToInt() == selected) settledId?.let { ShelfMemory.anchorId = it } }
     // 停在一盒上就开始放（取详情、片源、缓冲本身要时间，不再额外等）；续播的从断点放
-    LaunchedEffect(settledId, autoplay, dockOpen) {
+    // 盒子还没停回原来那部时不放：不然先放了第 1 盒，播放页交回来的播放器就对不上号了
+    LaunchedEffect(settledId, autoplay, dockOpen, restored) {
+        // 刚归位的那一下，这里拿到的还是归位前的盒子：等界面跟上再放
+        if (!restored || position.value.roundToInt() != selected) return@LaunchedEffect
         ShelfPreview.cancel()
         val it = current
         if (!autoplay || settledId == null || it == null || dockOpen) return@LaunchedEffect
@@ -582,14 +624,22 @@ fun ShelfHome() {
         ShelfMemory.keep = false
         onDispose {
             ShelfPreview.cancel()
+            // 点进播放页时交出去的那台不能关；去别处就关掉没人接的
+            if (!ShelfMemory.keep) PlayerRelay.drop()
             // 换到别的页 / 退出：下次进来继续观看重新按最近观看排
             if (!ShelfMemory.keep) ShelfMemory.order = null
         }
     }
-    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { ShelfPreview.background() }
+    LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { ShelfPreview.background(); PlayerRelay.drop() }
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { ShelfPreview.foreground(muted = !sound) }
     // 离线开关一切，专辑架换一套
-    LaunchedEffect(Offline.mode) { ShelfPreview.cancel(); position.snapTo(0f) }
+    // 只在真的切了开关时换；从播放页退回来也会走到这里，那时不能把盒子归零、把接回来的播放器关掉
+    var offlineShown by remember { mutableStateOf(Offline.mode) }
+    LaunchedEffect(Offline.mode) {
+        if (offlineShown == Offline.mode) return@LaunchedEffect
+        offlineShown = Offline.mode
+        ShelfPreview.cancel(); position.snapTo(0f)
+    }
 
     val shade by animateColorAsState(tint ?: GD.surfaceHigh, tween(600), label = "shelfTint")
     val posture = LocalPosture.current
@@ -859,7 +909,7 @@ private fun DrawScope.drawSpine(g: ShelfGeo, d: Float, painter: Painter?, title:
 /** 盒面上的片段：贴在中间那盒正面（停稳时盒子侧 12°，同样的透视），首帧出来才淡入 */
 @Composable
 private fun ShelfVideo(g: ShelfGeo, density: androidx.compose.ui.unit.Density) {
-    val alpha by animateFloatAsState(if (ShelfPreview.ready) 1f else 0f, tween(600), label = "clip")
+    val alpha by animateFloatAsState(if (ShelfPreview.ready) 1f else 0f, tween(if (ShelfPreview.relayed) 120 else 600), label = "clip")
     val wDp = with(density) { g.w.toDp() }
     val hDp = with(density) { g.h.toDp() }
     // iOS 透视距离 = w / 0.22；安卓相机距离按「英寸 × 72」换算

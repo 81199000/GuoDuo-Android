@@ -7,18 +7,11 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
-import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import ink.pengfei.lvguo.App
-import ink.pengfei.lvguo.media.PlaybackCompatibility
 import ink.pengfei.lvguo.net.Repo
 import ink.pengfei.lvguo.store.Store
 import kotlinx.coroutines.CancellationException
@@ -37,7 +30,7 @@ import me.rrmm.guoduo.data.readable
 /** 设置里的「默认倍速」：每次进播放页从这个倍速起播 */
 const val DEFAULT_RATE_KEY = "default_rate"
 
-class PlayerHolder(context: Context, private val scope: CoroutineScope) {
+class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: Handoff? = null) {
     private companion object {
         /** 拖进度条到离结尾这么近，就算这集看完 */
         const val END_SNAP_MS = 1000L
@@ -84,54 +77,47 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
     private var wantPlay by mutableStateOf(true)
     private var released = false
 
-    val player: ExoPlayer = run {
-        val renderers = DefaultRenderersFactory(context)
-            .setEnableDecoderFallback(true)
-            // 同果多 TV：H.265 先用硬解，机器上没有硬解才让系统软解上
-            .setMediaCodecSelector { mime, secure, tunneling ->
-                val all = MediaCodecSelector.DEFAULT.getDecoderInfos(mime, secure, tunneling)
-                if (mime != MimeTypes.VIDEO_H265) all
-                else all.filter { it.hardwareAccelerated && !it.softwareOnly && !PlaybackCompatibility.isSoftware(it.name) }.ifEmpty { all }
+    /** 从专辑架盒面接过来的那台，等第一次 play() 对上号就直接接着放 */
+    private var relayed: Handoff? = relay
+    private var source: me.rrmm.guoduo.data.PlaySource? = null
+
+    val player: ExoPlayer = relay?.player?.also {
+        it.repeatMode = Player.REPEAT_MODE_OFF
+        it.volume = 1f
+        it.holdFocus(true)
+    } ?: newPlayer(context, focus = true)
+
+    private val listener = object : Player.Listener {
+        override fun onPlaybackStateChanged(state: Int) {
+            buffering = state == Player.STATE_BUFFERING
+            if (state == Player.STATE_READY) durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            if (state == Player.STATE_ENDED) ended()
+        }
+        override fun onRenderedFirstFrame() {
+            if (!firstFrame && playStartedAt > 0) android.util.Log.i("GuoDuo", "首帧 第${current?.number}集 ${android.os.SystemClock.elapsedRealtime() - playStartedAt}ms 预加载=${if (warm) "命中" else "无"}")
+            firstFrame = true
+        }
+        // 听书时在后台换集：没有画布，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台画布一挂上画面就是活的
+        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) firstFrame = true }
+        override fun onVideoSizeChanged(size: VideoSize) {
+            if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
+        }
+        override fun onPlayerError(e: PlaybackException) {
+            // 取片服务偶尔回 502（上游地址过期 / 抖一下）：先自己换个新地址重试一次，不让用户一遍遍点「重试」
+            val item = current
+            if (item != null && autoRetried !== item && e.errorCode in AUTO_RETRY_CODES) {
+                autoRetried = item
+                android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集")
+                retry()
+                return
             }
-        // 走磁盘缓存：下一集预加载进去的开头，切过去直接从本地读
-        ExoPlayer.Builder(context, renderers)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
-            .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5000, 20000, 500, 1000).build())
-            // 听书模式要的：别的 App 出声时让位、拔耳机 / 断蓝牙就暂停
-            .setAudioAttributes(androidx.media3.common.AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(), true)
-            .setHandleAudioBecomingNoisy(true)
-            .build()
+            buffering = false
+            error = "播放失败：${e.errorCodeName}"
+        }
     }
 
     init {
-        player.addListener(object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) {
-                buffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
-                if (state == Player.STATE_ENDED) ended()
-            }
-            override fun onRenderedFirstFrame() {
-                if (!firstFrame && playStartedAt > 0) android.util.Log.i("GuoDuo", "首帧 第${current?.number}集 ${android.os.SystemClock.elapsedRealtime() - playStartedAt}ms 预加载=${if (warm) "命中" else "无"}")
-                firstFrame = true
-            }
-            // 听书时在后台换集：没有画布，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台画布一挂上画面就是活的
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) firstFrame = true }
-            override fun onVideoSizeChanged(size: VideoSize) {
-                if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
-            }
-            override fun onPlayerError(e: PlaybackException) {
-                // 取片服务偶尔回 502（上游地址过期 / 抖一下）：先自己换个新地址重试一次，不让用户一遍遍点「重试」
-                val item = current
-                if (item != null && autoRetried !== item && e.errorCode in AUTO_RETRY_CODES) {
-                    autoRetried = item
-                    android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集")
-                    retry()
-                    return
-                }
-                buffering = false
-                error = "播放失败：${e.errorCodeName}"
-            }
-        })
+        player.addListener(listener)
         scope.launch {
             var tick = 0
             while (true) {
@@ -152,6 +138,10 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
 
     fun play(item: PlayItem, startMs: Long = 0L) {
         if (released) return
+        relayed?.let { h ->
+            relayed = null
+            if (h.alive && h.seriesId == item.seriesId && h.index == item.index) { adopt(item, h.source); return }
+        }
         saveProgress()
         if (preloadKey != item.key) cancelPreload()
         loadJob?.cancel()
@@ -159,24 +149,19 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         player.clearMediaItems()
         boost = false; boostLocked = false
         player.setPlaybackSpeed(rate)
-        current = item; vid = null; wantPlay = true; endedFor = null
+        current = item; vid = null; source = null; wantPlay = true; endedFor = null
         playStartedAt = android.os.SystemClock.elapsedRealtime()
         firstFrame = false; buffering = true; error = null
         positionMs = startMs; durationMs = 0L; definition = ""
         loadJob = scope.launch {
             try {
                 val source = Api.source(item)
+                this@PlayerHolder.source = source
                 MediaCache.markPlaying(source.url)
                 App.io().execute { try { MediaCache.enforce(appContext) } catch (_: Throwable) { } }
                 warm = MediaCache.preloadable(source.url) && MediaCache.cachedBytes(appContext, source.url) > 0
                 vid = source.vid; definition = source.definition; definitions = source.available
-                player.setMediaItem(
-                    MediaItem.Builder().setUri(source.url).setMediaMetadata(
-                        androidx.media3.common.MediaMetadata.Builder()
-                            .setTitle(item.title).setArtist("第 ${item.number} 集")
-                            .setArtworkUri(item.cover.takeIf { it.startsWith("http") }?.let(android.net.Uri::parse)).build(),
-                    ).build(),
-                )
+                player.setMediaItem(mediaItem(item, source))
                 player.prepare()
                 if (startMs > 0) player.seekTo(startMs)
                 android.util.Log.i("GuoDuo", "播放页起播 第${item.number}集 从${startMs}ms")
@@ -189,6 +174,24 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
                 error = e.readable()
             }
         }
+    }
+
+    /** 盒面正放着的这一集原样接过来：不停、不换源，只把界面状态对上 */
+    private fun adopt(item: PlayItem, from: me.rrmm.guoduo.data.PlaySource) {
+        current = item; wantPlay = true; endedFor = null; error = null
+        source = from; vid = from.vid; definition = from.definition; definitions = from.available
+        playStartedAt = android.os.SystemClock.elapsedRealtime()
+        buffering = player.playbackState == Player.STATE_BUFFERING
+        playing = player.isPlaying
+        positionMs = player.currentPosition
+        durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+        listener.onVideoSizeChanged(player.videoSize)
+        player.setPlaybackSpeed(rate)
+        player.playWhenReady = true
+        MediaCache.markPlaying(from.url)
+        App.io().execute { try { MediaCache.enforce(appContext) } catch (_: Throwable) { } }
+        android.util.Log.i("GuoDuo", "接过盒面播放器 第${item.number}集 ${positionMs}ms")
+        if (item.track) scope.launch { try { Api.markHistory(item, from.vid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { } }
     }
 
     /** 出错后重试：丢掉缓存的播放地址重新取 */
@@ -306,7 +309,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         App.io().execute { Store.progress(item.seriesId, item.index, position.toInt(), duration.toInt()) }
     }
 
-    fun release() {
+    /** toShelf = 正退回专辑架：播放器不关，交给盒面接着放 */
+    fun release(toShelf: Boolean = false) {
         if (released) return
         saveProgress()
         // 退出播放页时放到哪：专辑架盒面从这里接着放（不回退到旧断点）
@@ -314,7 +318,16 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope) {
         released = true
         loadJob?.cancel()
         cancelPreload()
-        player.release()
+        val item = current; val from = source
+        val h = if (toShelf && item != null && from != null && firstFrame) Handoff(player, item.seriesId, item.index, from) else null
+        if (h == null || !h.alive) { player.release(); return }
+        player.removeListener(listener)
+        videoView = null
+        player.volume = if (App.prefs().getBoolean("shelf.sound", true)) 1f else 0f
+        player.setPlaybackSpeed(1f)
+        player.repeatMode = Player.REPEAT_MODE_ONE
+        player.holdFocus(false)
+        PlayerRelay.toShelf(h)
     }
 }
 
