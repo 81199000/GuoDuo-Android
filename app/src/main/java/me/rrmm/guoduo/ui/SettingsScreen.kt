@@ -28,6 +28,7 @@ import android.content.Intent
 import android.app.Activity
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.SettingsRemote
 import me.rrmm.guoduo.data.TvStore
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.FormatListNumbered
@@ -262,6 +263,8 @@ fun SettingsScreen() {
                         }
                     }
                     Group("连电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
+                        SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "连接遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
+                        Divider()
                         SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装果多 TV 到电视", "手机直接给安卓电视装，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
                         Divider()
                         val tvs = TvStore.devices
