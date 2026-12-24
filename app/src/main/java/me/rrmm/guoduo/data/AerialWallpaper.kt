@@ -32,9 +32,16 @@ import java.util.UUID
  */
 data class AerialLink(val host: String, val token: String) {
     val base get() = "http://$host:8790/$token/"
+    /** 给人看的名字。两台电视可能同名，所以总带上 IP */
+    val label: String get() {
+        val name = AdbRecent.load().firstOrNull { it.host == host }?.name ?: "电视"
+        return if (host in name) name else "$name · $host"
+    }
 
     companion object {
+        /** v1 是最近用的那台（老版本只有它），v2 是连过的全部电视，一行一个地址 */
         private const val KEY = "aerial_link_v1"
+        private const val LIST = "aerial_links_v2"
 
         /** 只认局域网 IPv4 + 8 位口令，形如 `http://192.168.1.20:8790/abcd2345/` */
         fun parse(raw: String): AerialLink? {
@@ -52,8 +59,28 @@ data class AerialLink(val host: String, val token: String) {
         }
 
         fun load(): AerialLink? = App.prefs().getString(KEY, null)?.let { parse(it) }
-        fun save(l: AerialLink) = App.prefs().edit().putString(KEY, l.base).apply()
-        fun forget() = App.prefs().edit().remove(KEY).apply()
+        fun all(): List<AerialLink> {
+            val list = App.prefs().getString(LIST, "").orEmpty().lines().mapNotNull { parse(it) }
+            val now = load()
+            return if (now == null || now in list) list else listOf(now) + list
+        }
+        fun find(host: String) = all().firstOrNull { it.host == host }
+
+        /** 记住这台并设为最近用的。地址或口令相同的算同一台（电视换了 IP、重置过口令），替换旧的 */
+        fun save(l: AerialLink) {
+            val old = all()
+            val same = { x: AerialLink -> x.host == l.host || x.token == l.token }
+            val at = old.indexOfFirst(same)
+            val list = old.filterNot(same).toMutableList()
+            list.add(if (at < 0) list.size else at.coerceAtMost(list.size), l)
+            store(list, l)
+        }
+        fun forget(l: AerialLink) {
+            val rest = all() - l
+            store(rest, load().takeIf { it != l } ?: rest.firstOrNull())
+        }
+        private fun store(list: List<AerialLink>, now: AerialLink?) =
+            App.prefs().edit().putString(LIST, list.joinToString("\n") { it.base }).putString(KEY, now?.base).apply()
     }
 }
 
@@ -62,7 +89,8 @@ data class AerialItem(val id: String, val title: String) {
     val mine get() = id.startsWith("photo:") || id.startsWith("video:")
 }
 
-class AerialState(j: JSONObject) {
+/** [from]：这份列表是哪台电视的 */
+class AerialState(j: JSONObject, val from: AerialLink) {
     val selected: String = j.optString("selected")
     val wallpapers: List<AerialItem> = j.optJSONArray("wallpapers")?.let { a -> List(a.length()) { i -> a.getJSONObject(i).let { AerialItem(it.optString("id"), it.optString("title")) } } }.orEmpty()
     val videos: List<String> = j.optJSONArray("videos")?.let { a -> List(a.length()) { a.getJSONObject(it).optString("id") } }.orEmpty()
@@ -93,7 +121,7 @@ class AerialClient(private val link: AerialLink) {
         val j = try { JSONObject(c.inputStream.use { it.readBytes().decodeToString() }) } catch (_: org.json.JSONException) { throw AerialError.refused() }
         if (!j.has("wallpapers")) throw AerialError.refused()
         if (j.optBoolean("kidsLocked")) throw AerialError.kids()
-        return AerialState(j)
+        return AerialState(j, link)
     }
 
     private inline fun <T> talk(c: HttpURLConnection, job: (HttpURLConnection) -> T): T =
@@ -164,7 +192,12 @@ object TvWallpaper {
     data class Step(val text: String, val progress: Float?)
 
     var link by mutableStateOf(AerialLink.load()); private set
-    var state by mutableStateOf<AerialState?>(null); private set
+    var links by mutableStateOf(AerialLink.all()); private set
+    /** 从某台电视的页面进来时，只认这台；没连过就让用户扫它的码，不能拿别的电视顶上 */
+    var target by mutableStateOf<String?>(null); private set
+    private var got by mutableStateOf<AerialState?>(null)
+    /** 只给当前这台的；换了电视，上一台的列表自动作废 */
+    val state: AerialState? get() = got?.takeIf { it.from == link }
     var error by mutableStateOf<String?>(null); private set
     var note by mutableStateOf<String?>(null); private set
     var sending by mutableStateOf<Step?>(null); private set
@@ -173,27 +206,60 @@ object TvWallpaper {
     var saving by mutableStateOf<Job?>(null); private set
     private val scope = MainScope()
     private const val TO_TV = "正在传到电视…"
+    /** 每次动作加一；换了电视，旧动作晚到的结果作废 */
+    private var turn = 0
 
-    /** [job] 在 IO 线程跑；失败写到 error */
-    private fun act(job: () -> AerialState?) {
-        if (loading || sending != null) return
+    /** [job] 在 IO 线程跑；失败写到 error。[force]：不等上一个动作，它的结果作废 */
+    private fun act(force: Boolean = false, done: () -> Unit = { }, job: () -> AerialState) {
+        if ((loading && !force) || sending != null) return
+        val t = ++turn
         loading = true; error = null
         scope.launch {
-            try { withContext(Dispatchers.IO) { job() }?.let { state = it } } catch (e: CancellationException) { throw e } catch (e: Exception) { error = why(e) }
+            val r = try { Result.success(withContext(Dispatchers.IO) { job() }) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) }
+            if (t != turn) return@launch
             loading = false
+            r.onSuccess { got = it; done() }.onFailure { error = why(it as Exception) }
         }
+    }
+
+    /** 进页面时调：[host] 是从哪台电视的页面来的，不是就给 null */
+    fun open(host: String?) {
+        target = host
+        links = AerialLink.all()
+        val l = if (host != null) AerialLink.find(host) else AerialLink.load()
+        if (l != link) { turn++; loading = false; link = l; error = null }
+        refresh()
+    }
+
+    /** 换一台电视 */
+    fun pick(l: AerialLink) {
+        if (sending != null || l == link) return
+        AerialLink.save(l); links = AerialLink.all()
+        link = l; note = null
+        act(force = true) { AerialClient(l).state() }
     }
 
     fun why(e: Exception): String { Log.i("GuoDuo", "电视壁纸 ${e.javaClass.simpleName}: ${if (e is TvFailure) e.message else ""}"); return if (e is TvFailure) e.message.orEmpty() else "出错了，稍后再试" }
 
-    fun connect(text: String) {
+    fun connect(text: String, done: () -> Unit = { }) {
         val l = AerialLink.parse(text) ?: run { error = "这不是 Aerial 的地址，应类似 http://192.168.1.20:8790/abcd2345/"; return }
-        act { AerialClient(l).state().also { AerialLink.save(l); link = l } }
+        act(force = true, done = {
+            AerialLink.save(l); links = AerialLink.all(); link = l; note = null
+            target?.let { if (it != l.host) error = "注意：刚连上的是 ${l.host}，不是你选的 $it。接下来会传到 ${l.host}" }
+            done()
+        }) { AerialClient(l).state() }
     }
     fun refresh() { val l = link ?: return; act { AerialClient(l).state() } }
     fun use(i: AerialItem) { val l = link ?: return; act { AerialClient(l).select(i.id) } }
     fun delete(i: AerialItem) { val l = link ?: return; act { AerialClient(l).delete(i.id) } }
-    fun forget() { if (sending != null) return; AerialLink.forget(); link = null; state = null; error = null; note = null }
+    fun forget() {
+        if (sending != null) return
+        link?.let { AerialLink.forget(it) }
+        note = null; turn++; loading = false; error = null
+        links = AerialLink.all()
+        link = if (target == null) AerialLink.load() else null
+        refresh()
+    }
     fun clearNote() { if (sending == null) { note = null; error = null } }
 
     private fun job(first: String, body: suspend (AerialClient, () -> Unit) -> Int) {
@@ -206,7 +272,9 @@ object TvWallpaper {
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error = "没传成功：" + why(e) }
             finally { sending = null }
-            if (ok > 0) note = "已传到电视 $ok 个"
+            if (ok > 0) note = "已传到 ${l.label}，共 $ok 个"
+            // 传的时候换到了别的电视的页面：现在才能读它的列表
+            if (state == null) { val e = error; refresh(); error = e }
         }
     }
 
@@ -228,10 +296,10 @@ object TvWallpaper {
                     val type = context.contentResolver.getType(u).orEmpty()
                     if (type.startsWith("video/")) {
                         val f = copy(context, u)
-                        try { state = c.sendVideo(f, "手机视频 ${stamp()}${if (many) " ${i + 1}" else ""}.${if (type == "video/quicktime") "mov" else "mp4"}", show, alive, toTv(head)) } finally { f.delete() }
+                        try { got = c.sendVideo(f, "手机视频 ${stamp()}${if (many) " ${i + 1}" else ""}.${if (type == "video/quicktime") "mov" else "mp4"}", show, alive, toTv(head)) } finally { f.delete() }
                     } else {
                         val b = Pictures.load(context, u) ?: throw AerialError.refused()
-                        state = c.sendPhoto(Pictures.jpeg(b), show, alive, toTv(head))
+                        got = c.sendPhoto(Pictures.jpeg(b), show, alive, toTv(head))
                     }
                     ok++
                 } catch (e: CancellationException) { throw e } catch (e: Exception) {
@@ -256,7 +324,7 @@ object TvWallpaper {
         val f = File.createTempFile("plaza-", if (i.isVideo) ".mp4" else ".jpg", context.cacheDir)
         try {
             Plaza.download(i, f, alive, step("正在下载…"))
-            state = if (i.isVideo) c.sendVideo(f, i.name.replace("/", "-") + ".mp4", use, alive, toTv()) else c.sendPhoto(f.readBytes(), use, alive, toTv())
+            got = if (i.isVideo) c.sendVideo(f, i.name.replace("/", "-") + ".mp4", use, alive, toTv()) else c.sendPhoto(f.readBytes(), use, alive, toTv())
         } finally { f.delete() }
         used(i)
         1
@@ -311,7 +379,7 @@ object TvWallpaper {
                 if (tall) try { VideoWork.export(context, raw, wide, listOf(WidenEffect()), 10_000_000, step("正在处理竖屏画面…")) }
                     catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("GuoDuo", "竖屏处理失败", e); throw TvFailure("视频处理失败，可以关掉「抖音竖屏作品完整显示」再试") }
                 val name = w.title.replace("/", "-").take(20).ifEmpty { "抖音视频 " + stamp() }
-                state = c.sendVideo(if (tall) wide else raw, "$name.mp4", use, alive, toTv())
+                got = c.sendVideo(if (tall) wide else raw, "$name.mp4", use, alive, toTv())
                 ok = 1
             } finally { raw.delete(); wide.delete() }
         } else {
@@ -321,7 +389,7 @@ object TvWallpaper {
                 for ((i, u) in list.withIndex()) {
                     DouyinLink.download(u, f, alive, step("正在下载第 ${i + 1} / ${list.size} 张…"))
                     val b = Pictures.load(context, Uri.fromFile(f)) ?: throw AerialError.refused()
-                    state = c.sendPhoto(Pictures.jpeg(if (whole && Pictures.isTall(b.width, b.height)) Pictures.widen(b) else b), use && i == 0, alive, toTv())
+                    got = c.sendPhoto(Pictures.jpeg(if (whole && Pictures.isTall(b.width, b.height)) Pictures.widen(b) else b), use && i == 0, alive, toTv())
                     ok++
                 }
             } catch (e: CancellationException) { throw e } catch (e: Exception) { if (ok == 0) throw e; error = "第 ${ok + 1} 张没传成功：" + why(e) }

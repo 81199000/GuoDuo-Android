@@ -50,25 +50,33 @@ internal object WallPrefs {
 
 /** 设置 →「电视壁纸」（同 iOS HGTVWallpaperView）：扫一次 Aerial 的二维码，之后从相册或抖音链接直接传到电视 */
 @Composable
-fun TvWallpaperScreen() {
+fun TvWallpaperScreen(host: String? = null) {
     val context = LocalContext.current
     val m = TvWallpaper
     var address by remember { mutableStateOf("") }
+    /** 已经连了电视，还要再连一台 */
+    var adding by remember { mutableStateOf(false) }
     var noCamera by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf<AerialItem?>(null) }
     val scanner = rememberLauncherForActivityResult(ScanContract()) { r ->
         noCamera = r.originalIntent?.hasExtra(Intents.Scan.MISSING_CAMERA_PERMISSION) == true
-        r.contents?.let { m.connect(it) }
+        r.contents?.let { m.connect(it) { adding = false } }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickMultipleVisualMedia(10)) { m.send(context.applicationContext, it, WallPrefs.use) }
     fun scan() = scanner.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("对准电视上的二维码").setBeepEnabled(false).setOrientationLocked(false))
 
-    DisposableEffect(Unit) { m.refresh(); onDispose { m.clearNote() } }
+    DisposableEffect(host) { m.open(host); onDispose { m.clearNote() } }
     KeepAwake(m.sending != null)
 
     val link = m.link
     TvPage("电视壁纸", trailing = { if (link != null) IconButton(onClick = { m.refresh() }) { Icon(Icons.Filled.Refresh, contentDescription = "刷新", tint = GD.text) } }) {
-        if (link == null) {
+        if (link != null) Group("传到哪台电视") {
+            val list = if (m.target == null) m.links else listOf(link)
+            list.forEachIndexed { i, l -> if (i > 0) Divider(); TvRow(l, l == link, m.sending == null) { m.pick(l) } }
+            if (m.target == null) { Divider(); ActionRow(if (adding) "先不连了" else "连接另一台电视", enabled = m.sending == null) { adding = !adding } }
+        }
+        if (link == null || adding) {
+            m.target?.takeIf { link == null }?.let { ResultRow("$it 这台电视还没连接。请扫这台电视上的二维码。", false) }
             Group("连接电视", footer = "只需扫一次，不用开 ADB。电视要先装好 Aerial 桌面，手机和电视在同一个 Wi-Fi。如果电视上没显示二维码，可能是 HaloTV 占用了端口，先退出它再重新打开「个性化」。") {
                 SettingRow(Icons.Filled.QrCodeScanner, GD.settingBlue, "扫电视上的二维码", "电视：Aerial 控制中心 → 个性化", onClick = { scan() }) { Chevron() }
                 if (m.loading) WorkRow("正在连接…", null)
@@ -78,10 +86,10 @@ fun TvWallpaperScreen() {
             Text("手动输入", color = GD.text2, fontSize = 13.sp, modifier = Modifier.padding(start = 16.dp, top = 22.dp, bottom = 7.dp))
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 PlainField(address, { address = it }, "http://192.168.1.20:8790/…", Modifier.weight(1f))
-                Pill("连接") { m.connect(address) }
+                Pill("连接") { m.connect(address) { adding = false; address = "" } }
             }
-            return@TvPage
         }
+        if (link == null) return@TvPage
 
         val ready = m.sending == null && m.state != null
         Group("添加壁纸", footer = "视频会静音循环播放。竖屏作品完整显示时，两侧用虚化画面补满；关掉则放大铺满，上下会被裁掉。") {
@@ -97,7 +105,7 @@ fun TvWallpaperScreen() {
             SwitchRow("抖音竖屏作品完整显示", WallPrefs.whole) { WallPrefs.whole = it }
             m.sending?.let { WorkRow(it.text, it.progress) }
             m.note?.let { ResultRow(it, true) }
-            m.error?.let { ResultRow(it, false) }
+            if (!adding) m.error?.let { ResultRow(it, false) }
         }
 
         val all = m.state?.wallpapers.orEmpty()
@@ -109,8 +117,7 @@ fun TvWallpaperScreen() {
             } }
         }
         Group("连接") {
-            ValueRow("已连接", link.host)
-            Divider(); ActionRow("重新扫码", enabled = m.sending == null) { scan() }
+            ActionRow("重新扫码", enabled = m.sending == null) { scan() }
             Divider(); ActionRow("断开这台电视", enabled = m.sending == null) { m.forget() }
         }
     }
@@ -120,6 +127,15 @@ fun TvWallpaperScreen() {
 
 internal fun clipboard(context: Context): String =
     context.getSystemService(ClipboardManager::class.java)?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+
+/** 选传到哪台电视，壁纸页和广场共用 */
+@Composable
+internal fun TvRow(link: AerialLink, on: Boolean, enabled: Boolean, onClick: () -> Unit) =
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onClick).padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Icon(Icons.Filled.Tv, contentDescription = null, tint = GD.text2)
+        Text(remember(link) { link.label }, color = GD.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        if (on) Icon(Icons.Filled.Check, contentDescription = "已选中", tint = GD.accent)
+    }
 
 @Composable
 private fun WallRow(link: AerialLink, item: AerialItem, on: Boolean, enabled: Boolean, onDelete: (() -> Unit)?, onUse: () -> Unit) {

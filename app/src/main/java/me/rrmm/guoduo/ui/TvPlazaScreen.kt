@@ -199,7 +199,7 @@ fun TvPlazaItemScreen(first: PlazaItem) {
         try { work = withContext(Dispatchers.IO) { DouyinLink.work(item.link) } } catch (e: CancellationException) { throw e } catch (e: Exception) { loadError = m.why(e) }
     }
     fun act(job: () -> Unit) { scope.launch { try { withContext(Dispatchers.IO) { job() }; error = null } catch (e: CancellationException) { throw e } catch (e: Exception) { error = m.why(e) } } }
-    DisposableEffect(Unit) { m.clearNote(); onDispose { m.clearNote() } }
+    DisposableEffect(Unit) { m.clearNote(); m.open(null); onDispose { m.clearNote() } }
     KeepAwake(m.sending != null)
     val save = { note = null; error = null; m.savePlaza(context.applicationContext, item) }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> if (ok) save() else error = "没有存储权限，到系统设置里允许果多访问存储" }
@@ -249,6 +249,7 @@ fun TvPlazaItemScreen(first: PlazaItem) {
         }) {
             if (m.link == null) ActionRow("先连接电视") { nav.tvWallpaper() }
             else {
+                m.links.forEach { t -> TvRow(t, t == m.link, m.sending == null) { m.pick(t) }; Divider() }
                 ActionRow("传到电视", enabled = m.sending == null) { note = null; error = null; m.sendPlaza(context.applicationContext, item, WallPrefs.use, WallPrefs.whole) }
                 Divider()
                 SwitchRow("传完直接设为壁纸", WallPrefs.use) { WallPrefs.use = it }
