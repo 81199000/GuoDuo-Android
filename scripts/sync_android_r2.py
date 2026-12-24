@@ -23,6 +23,7 @@ import pathlib
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.request
 
 HOME = pathlib.Path.home()
@@ -74,20 +75,25 @@ def signer_dn(apk):
     return m.group(1).strip() if m else ""
 
 
-def put(api, tok, key, data, ctype, cache):
+def put(api, tok, key, data: bytes, ctype, cache):
+    # 用 curl 传：urllib 传大文件很慢，常常超时。令牌走标准输入，不出现在进程列表里
     last = None
-    for i in range(4):
-        req = urllib.request.Request(api + key, data=data, method="PUT", headers={
-            "Authorization": "Bearer " + tok, "Content-Type": ctype, "Cache-Control": cache, "User-Agent": UA})
-        try:
-            # 整个包发完后对面偶尔一直不回：按大小给时限（按 100 KB/s 算，至少 90 秒），到点重试，不干等
-            with urllib.request.urlopen(req, timeout=max(90, len(data) // 100_000)) as r:
-                if json.loads(r.read()).get("success"):
-                    print(f"  ↑ {key}  ({len(data):,} B)")
+    with tempfile.NamedTemporaryFile() as f:
+        f.write(data)
+        f.flush()
+        for i in range(4):
+            r = subprocess.run(["curl", "-sS", "-m", "600", "-K", "-", "-X", "PUT", "-A", UA,
+                                "-H", "Content-Type: " + ctype, "-H", "Cache-Control: " + cache,
+                                "--data-binary", "@" + f.name, api + key],
+                               input='header = "Authorization: Bearer ' + tok + '"\n', capture_output=True, text=True)
+            try:
+                if json.loads(r.stdout).get("success"):
+                    print(f"  ↑ {key}  ({len(data):,} B)", flush=True)
                     return
-        except Exception as e:  # noqa: BLE001
-            last = e
-            print(f"  上传失败重试 {i + 1}：{key} {e}")
+            except ValueError:
+                pass
+            last = r.stderr.strip() or r.stdout[:120]
+            print(f"  上传失败重试 {i + 1}：{key} {last}", flush=True)
     sys.exit(f"上传失败：{key} {last}")
 
 
