@@ -4,6 +4,7 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -17,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -25,10 +27,13 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.platform.LocalView
+import coil.compose.AsyncImage
 import ink.pengfei.lvguo.App
 import me.rrmm.guoduo.data.AdbRecent
 import me.rrmm.guoduo.data.AdbScanner
 import me.rrmm.guoduo.data.AdbTv
+import me.rrmm.guoduo.data.TvApp
+import me.rrmm.guoduo.data.TvCatalog
 import me.rrmm.guoduo.data.TvInstaller
 import me.rrmm.guoduo.data.TvInstaller.Phase
 
@@ -40,7 +45,7 @@ private val STEPS = listOf(
     "点安装并在电视上允许" to "第一次连接，电视会弹「允许 USB 调试？」，勾选「始终允许」再点「允许」，之后就不用再点了。",
 )
 
-/** 设置 →「安装果多 TV 到电视」（同 iOS HGTVInstallView）：教程 → 找电视 / 填 IP → 下载并推过去装上 */
+/** 设置 →「安装到电视」（同 iOS HGTVInstallView）：教程 → 找电视 / 填 IP → 下载并推过去装上 */
 @Composable
 fun TvInstallScreen() {
     val context = LocalContext.current
@@ -52,7 +57,13 @@ fun TvInstallScreen() {
     var address by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
     var guide by remember { mutableStateOf(!App.prefs().getBoolean("tv_tutorial_seen", false)) }
-    fun begin(tv: AdbTv) { note = null; scanner.stop(); picked = tv; installer.start(tv) }
+    var apps by remember { mutableStateOf<List<TvApp>?>(null) }
+    var app by remember { mutableStateOf<TvApp?>(null) }
+    LaunchedEffect(Unit) { TvCatalog.load().let { l -> apps = l; app = l.firstOrNull { it.id == "guoduo" } ?: l.firstOrNull() } }
+    fun begin(tv: AdbTv) {
+        val a = app ?: run { note = if (apps == null) "应用列表还在读取，稍等一下" else "现在没有可以安装的应用"; return }
+        note = null; scanner.stop(); picked = tv; installer.start(tv, a)
+    }
 
     DisposableEffect(Unit) {
         App.prefs().edit().putBoolean("tv_tutorial_seen", true).apply()
@@ -87,18 +98,22 @@ fun TvInstallScreen() {
                         Text("装完可以回电视「开发者选项」把 USB 调试关掉。部分电视每次开机会自动关掉 ADB 调试，下次安装前需要再打开。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp)
                     }
                 }
-                Text("手机和电视需要连同一个 Wi-Fi。电视版是果多的安卓电视客户端，用遥控器看剧。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp,
+                Text("手机和电视需要连同一个 Wi-Fi。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp,
                     modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 7.dp))
 
                 val tv = picked
                 if (tv != null && installer.phase != Phase.Idle) {
                     Spacer(Modifier.height(22.dp))
-                    Progress(tv, installer, onRetry = { installer.reset(); installer.start(tv) }) {
+                    Progress(tv, installer, appName = app?.name.orEmpty(), onRetry = { installer.reset(); begin(tv) }) {
                         if (installer.busy) installer.cancel() else installer.reset()
                         picked = null; recent = AdbRecent.load()
                         if (scanner.devices.isEmpty()) scanner.start()
                     }
                 } else {
+                    Group("装哪个") {
+                        apps.orEmpty().forEachIndexed { i, a -> if (i > 0) Divider(); AppRow(a, a.id == app?.id) { app = a } }
+                        if (apps.isNullOrEmpty()) Text(if (apps == null) "正在读取应用列表…" else "现在没有可以安装的应用", color = GD.text2, fontSize = 13.sp, modifier = Modifier.padding(16.dp))
+                    }
                     Group("附近的电视") {
                         scanner.devices.forEachIndexed { i, d -> if (i > 0) Divider(); TvRow(d) { begin(d) } }
                         if (scanner.devices.isEmpty()) Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -130,12 +145,28 @@ fun TvInstallScreen() {
 }
 
 @Composable
+private fun AppRow(a: TvApp, on: Boolean, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().selectable(selected = on, onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
+    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+) {
+    Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(GD.surfaceHigh), contentAlignment = Alignment.Center) {
+        Icon(Icons.Filled.Tv, contentDescription = null, tint = GD.text2, modifier = Modifier.size(20.dp))
+        if (a.icon.isNotEmpty()) AsyncImage(a.icon, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+    }
+    Column(Modifier.weight(1f)) {
+        Text(a.name, color = GD.text, fontSize = 16.sp)
+        if (a.summary.isNotEmpty()) Text(a.summary, color = GD.text3, fontSize = 12.sp)
+    }
+    if (on) Icon(Icons.Filled.Check, contentDescription = null, tint = GD.accent)
+}
+
+@Composable
 private fun TvRow(tv: AdbTv, onClick: () -> Unit) = SettingRow(Icons.Filled.Tv, GD.settingBlue, tv.name, tv.host, onClick = onClick) {
     Text("安装", color = GD.accent, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
 }
 
 @Composable
-private fun Progress(tv: AdbTv, w: TvInstaller, onRetry: () -> Unit, onLeave: () -> Unit) {
+private fun Progress(tv: AdbTv, w: TvInstaller, appName: String, onRetry: () -> Unit, onLeave: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GD.surface).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Icon(Icons.Filled.Tv, contentDescription = null, tint = GD.accent, modifier = Modifier.size(26.dp))
@@ -151,11 +182,11 @@ private fun Progress(tv: AdbTv, w: TvInstaller, onRetry: () -> Unit, onLeave: ()
                 Waiting("请看电视屏幕：在「允许 USB 调试？」里勾选「始终允许」，再点「允许」")
                 Text("没弹窗？确认电视已开启 ADB 调试，并按遥控器「确定」键唤醒屏幕。", color = GD.text3, fontSize = 12.sp, lineHeight = 17.sp)
             }
-            is Phase.Downloading -> Bar(if (w.size > 0) "正在下载电视版安装包… %.1f / %.1f MB".format(p.p * w.size / 1e6, w.size / 1e6) else "正在下载电视版安装包…", p.p)
+            is Phase.Downloading -> Bar(if (w.size > 0) "正在下载安装包… %.1f / %.1f MB".format(p.p * w.size / 1e6, w.size / 1e6) else "正在下载安装包…", p.p)
             is Phase.Installing -> Bar(if (p.p >= 1f) "电视正在安装…" else "正在把安装包传到电视…", p.p)
             Phase.Done -> {
                 Text(if (w.before == null) "已安装到电视" else "已更新到 ${w.version}", color = GD.settingGreen, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
-                Text(if (w.launched) "已在电视上打开，用遥控器就能看了。" else "在电视的应用列表里找「果多 TV」打开。", color = GD.text2, fontSize = 13.sp)
+                Text(if (w.launched) "已在电视上打开。" else "在电视的应用列表里找「$appName」打开。", color = GD.text2, fontSize = 13.sp)
                 Pill("完成", onLeave)
             }
             is Phase.Failed -> {

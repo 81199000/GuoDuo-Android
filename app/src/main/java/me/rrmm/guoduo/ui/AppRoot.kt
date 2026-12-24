@@ -58,6 +58,7 @@ sealed interface Route {
     data class Detail(val ref: SeriesRef) : Route
     data class Player(val ref: SeriesRef, val index: Int, val positionMs: Long) : Route
     data object Settings : Route
+    data object RingAdjust : Route
     data object Login : Route
     data object Feedback : Route
     data object MyFeedback : Route
@@ -70,6 +71,13 @@ sealed interface Route {
     data object Notices : Route
     data object About : Route
     data object TvInstall : Route
+    data object TvDesktop : Route
+    data object TvWallpaper : Route
+    data object TvPlaza : Route
+    data class TvPlazaItem(val item: me.rrmm.guoduo.data.PlazaItem) : Route
+    data object TvPlazaUpload : Route
+    data object TvPlazaShare : Route
+    data object TvPlazaMine : Route
     /** 红果首页进的排行榜；upcoming = 只看预约榜 */
     data class Rank(val zone: String = "all", val upcoming: Boolean = false) : Route
     /** 红果首页进的筛选；fresh = 「新剧」，落在新剧榜 */
@@ -103,6 +111,7 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun find(route: Route.Find) { stack.add(route) }
     fun board(route: Route.Board) { stack.add(route) }
     fun settings() { if (stack.lastOrNull() != Route.Settings) stack.add(Route.Settings) }
+    fun ringAdjust() { if (stack.lastOrNull() != Route.RingAdjust) stack.add(Route.RingAdjust) }
     fun login() { if (stack.lastOrNull() != Route.Login) stack.add(Route.Login) }
     fun feedback() { if (stack.lastOrNull() != Route.Feedback) stack.add(Route.Feedback) }
     fun myFeedback() { if (stack.lastOrNull() != Route.MyFeedback) stack.add(Route.MyFeedback) }
@@ -114,6 +123,14 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun notices() { if (stack.lastOrNull() != Route.Notices) stack.add(Route.Notices) }
     fun about() { if (stack.lastOrNull() != Route.About) stack.add(Route.About) }
     fun tvInstall() { if (stack.lastOrNull() != Route.TvInstall) stack.add(Route.TvInstall) }
+    private fun once(r: Route) { if (stack.lastOrNull() != r) stack.add(r) }
+    fun tvDesktop() = once(Route.TvDesktop)
+    fun tvWallpaper() = once(Route.TvWallpaper)
+    fun tvPlaza() = once(Route.TvPlaza)
+    fun plazaItem(i: me.rrmm.guoduo.data.PlazaItem) = once(Route.TvPlazaItem(i))
+    fun plazaUpload() = once(Route.TvPlazaUpload)
+    fun plazaShare() = once(Route.TvPlazaShare)
+    fun plazaMine() = once(Route.TvPlazaMine)
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -149,7 +166,8 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
     val nav = remember { Nav(stack) { tab == Tab.Home } }
     LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
-    val onMedia = stack.lastOrNull() is Route.Player || (stack.isEmpty() && tab == Tab.Feed)
+    // 套摄像头那页也要铺到挖孔底下
+    val onMedia = stack.lastOrNull() is Route.Player || stack.lastOrNull() == Route.RingAdjust || (stack.isEmpty() && tab == Tab.Feed)
     // 横屏时让开侧面的挖孔和三键导航；竖屏这两项都是 0（播放页例外，见下）
     BoxWithConstraints(
         Modifier.fillMaxSize().background(if (onMedia) Color.Black else GD.bg)
@@ -183,6 +201,7 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         is Route.Player -> SeriesPlayerScreen(top)
                         is Route.Board -> BoardScreen(top)
                         Route.Settings -> SettingsScreen()
+                        Route.RingAdjust -> RingAdjustScreen()
                         Route.Login -> LoginScreen()
                         Route.Feedback -> FeedbackScreen()
                         Route.MyFeedback -> MyFeedbackScreen()
@@ -194,6 +213,13 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         Route.Notices -> NoticesScreen()
                         Route.About -> AboutScreen()
                         Route.TvInstall -> TvInstallScreen()
+                        Route.TvDesktop -> TvDesktopScreen()
+                        Route.TvWallpaper -> TvWallpaperScreen()
+                        Route.TvPlaza -> TvPlazaScreen()
+                        is Route.TvPlazaItem -> TvPlazaItemScreen(top.item)
+                        Route.TvPlazaUpload -> TvPlazaUploadScreen()
+                        Route.TvPlazaShare -> TvPlazaShareScreen()
+                        Route.TvPlazaMine -> TvPlazaMineScreen()
                         is Route.Rank -> RankScreen(top)
                         is Route.Find -> FindScreen(top)
                     }

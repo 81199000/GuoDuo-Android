@@ -73,8 +73,6 @@ object About {
     }
 
     private const val BUILTIN = """{"sections":[
-{"id":"follow","title":"关注我们","footer":"使用教程、新功能都先在抖音发，长按可复制抖音号","items":[
-{"id":"douyin","kind":"douyin","title":"抖音 · 無為","subtitle":"抖音号 102071606","douyin_id":"102071606","uid":"59242987601","sec_uid":"MS4wLjABAAAAngpQC5c8sepqe-05JX9zV8agpTy34e9rOeLOLUGIWZQ","button":"去关注"}]},
 {"id":"family","title":"我们的其他 App","items":[
 {"id":"yinduo","kind":"app","title":"音多 YinDuo","subtitle":"音乐本无门户，多平台聚合（iPhone）","icon":"yinduo.png","url":"https://github.com/81199000/YinDuo"},
 {"id":"douduo","kind":"app","title":"抖多 DouDuo","subtitle":"第三方抖音客户端","icon":"douduo.png","url":"https://github.com/81199000/DouDuo"},

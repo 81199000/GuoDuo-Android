@@ -34,11 +34,19 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     private companion object {
         /** 拖进度条到离结尾这么近，就算这集看完 */
         const val END_SNAP_MS = 1000L
+        /** 定住的那一帧长边最多这么多像素 */
+        const val HELD_MAX_PX = 1920f
+        const val HELD_DROP_MS = 50L
         val AUTO_RETRY_CODES = setOf(
             PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED,
             PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT,
             PlaybackException.ERROR_CODE_IO_UNSPECIFIED,
+        )
+        /** 读到的数据本身不对：重试前要先清掉这一集的缓存 */
+        val BAD_DATA_CODES = setOf(
+            PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+            PlaybackException.ERROR_CODE_FAILED_RUNTIME_CHECK,
         )
     }
 
@@ -64,6 +72,11 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     val userPaused: Boolean get() = !wantPlay
     /** 这一集自然播完 */
     var onEnded: (() -> Unit)? = null
+
+    /** 自动接下一集时定住的上一集最后一帧；[from]、[to] 是换集前后两集的 key */
+    class HeldFrame(val image: android.graphics.Bitmap, val aspect: Float, val from: String, val to: String)
+    /** 新一集出画面之前盖在画面上，出画面、出错或换到别的集就清掉 */
+    var held by mutableStateOf<HeldFrame?>(null); private set
 
     private var loadJob: Job? = null
     private var playStartedAt = 0L
@@ -96,22 +109,27 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         override fun onRenderedFirstFrame() {
             if (!firstFrame && playStartedAt > 0) android.util.Log.i("GuoDuo", "首帧 第${current?.number}集 ${android.os.SystemClock.elapsedRealtime() - playStartedAt}ms 预加载=${if (warm) "命中" else "无"}")
             firstFrame = true
+            dropHeldSoon()
         }
-        // 听书时在后台换集：没有画布，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台画布一挂上画面就是活的
-        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) firstFrame = true }
+        // 听书时在后台换集：只放声音，首帧事件不会来；一开始放（READY + 在放）就当已出首帧，回前台由 reattachVideo 重新等画面
+        override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying; if (isPlaying && Listen.active) { firstFrame = true; held = null } }
         override fun onVideoSizeChanged(size: VideoSize) {
             if (size.width > 0 && size.height > 0) aspect = size.width * size.pixelWidthHeightRatio / size.height
         }
         override fun onPlayerError(e: PlaybackException) {
             // 取片服务偶尔回 502（上游地址过期 / 抖一下）：先自己换个新地址重试一次，不让用户一遍遍点「重试」
+            // 数据坏了的那几种也一样，只是连这一集的缓存一起清
             val item = current
-            if (item != null && autoRetried !== item && e.errorCode in AUTO_RETRY_CODES) {
+            val badData = e.errorCode in BAD_DATA_CODES
+            me.rrmm.guoduo.data.PlayErrorLog.save(e, "${item?.key} 第${item?.number}集 $definition ${player.currentPosition}ms 已自动重试=${item != null && autoRetried === item}")
+            if (item != null && autoRetried !== item && (badData || e.errorCode in AUTO_RETRY_CODES)) {
                 autoRetried = item
-                android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集")
-                retry()
+                android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集 清缓存=$badData")
+                retry(dropCache = badData)
                 return
             }
             buffering = false
+            held = null
             error = "播放失败：${e.errorCodeName}"
         }
     }
@@ -134,19 +152,63 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     fun attachVideo(v: android.view.TextureView) { videoView = v; player.setVideoTextureView(v) }
     fun detachVideo(v: android.view.TextureView) { if (videoView !== v) return; videoView = null; player.clearVideoTextureView(v) }
     /** 听书的媒体会话撤掉后视频面会被清掉，重新挂回当前这块画布 */
-    fun reattachVideo() { videoView?.let { player.clearVideoTextureView(it); player.setVideoTextureView(it) } }
+    fun reattachVideo() {
+        videoView?.let { player.clearVideoTextureView(it); player.setVideoTextureView(it) }
+        if (!videoOff || Listen.active) return
+        firstFrame = false
+        playStartedAt = 0L
+        restoreJob?.cancel()
+        restoreJob = scope.launch {
+            while (videoView?.isAvailable != true || player.surfaceSize.width <= 0) delay(16)
+            videoOff(false)
+        }
+    }
 
-    fun play(item: PlayItem, startMs: Long = 0L) {
+    /**
+     * 听书在后台换集时只放声音，不建视频解码器：那时没有画布，解码器会建在占位画面上，
+     * 回前台再换成真画布，有的解码器不往上画，一直是黑的。回前台等画布好了再开。
+     */
+    var videoOff = false; private set
+    private var restoreJob: Job? = null
+    private fun videoOff(off: Boolean) {
+        if (videoOff == off) return
+        videoOff = off
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, off).build()
+    }
+
+    fun play(item: PlayItem, startMs: Long = 0L) = play(item, startMs, dropCache = false)
+
+    /** 自动接下一集：先把正显示的画面截下来定住，再换集 */
+    fun playNext(item: PlayItem) {
+        val from = current
+        val image = if (released || !firstFrame) null else videoView?.takeIf { it.isAvailable && it.width > 0 && it.height > 0 }?.let { v ->
+            val scale = (HELD_MAX_PX / maxOf(v.width, v.height)).coerceAtMost(1f)
+            try { v.getBitmap((v.width * scale).toInt().coerceAtLeast(1), (v.height * scale).toInt().coerceAtLeast(1)) } catch (_: Throwable) { null }
+        }
+        held = if (from != null && image != null) HeldFrame(image, aspect, from.key, item.key) else null
+        play(item)
+    }
+
+    /** 首帧事件比画布真正显示出来早一两帧，晚一点再撤，中间不露黑 */
+    private fun dropHeldSoon() {
+        val h = held ?: return
+        scope.launch { delay(HELD_DROP_MS); if (held === h) held = null }
+    }
+
+    private fun play(item: PlayItem, startMs: Long, dropCache: Boolean) {
         if (released) return
         relayed?.let { h ->
             relayed = null
             if (h.alive && h.seriesId == item.seriesId && h.index == item.index) { adopt(item, h.source); return }
         }
+        // 同一集自动重试时接着定住，换到别的集才清
+        if (held?.to != item.key) held = null
         saveProgress()
-        if (preloadKey != item.key) cancelPreload()
+        if (dropCache || preloadKey != item.key) cancelPreload()
         loadJob?.cancel()
         player.stop()
         player.clearMediaItems()
+        if (Listen.active) videoOff(true)
         boost = false; boostLocked = false
         player.setPlaybackSpeed(rate)
         current = item; vid = null; source = null; wantPlay = true; endedFor = null
@@ -157,6 +219,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
             try {
                 val source = Api.source(item)
                 this@PlayerHolder.source = source
+                if (dropCache) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaCache.drop(appContext, source.url) }
                 MediaCache.markPlaying(source.url)
                 App.io().execute { try { MediaCache.enforce(appContext) } catch (_: Throwable) { } }
                 warm = MediaCache.preloadable(source.url) && MediaCache.cachedBytes(appContext, source.url) > 0
@@ -171,6 +234,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
                 throw e
             } catch (e: Throwable) {
                 buffering = false
+                held = null
                 error = e.readable()
             }
         }
@@ -194,11 +258,11 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         if (item.track) scope.launch { try { Api.markHistory(item, from.vid) } catch (e: CancellationException) { throw e } catch (_: Throwable) { } }
     }
 
-    /** 出错后重试：丢掉缓存的播放地址重新取 */
-    fun retry() {
+    /** 出错后重试：丢掉缓存的播放地址重新取；默认连这一集已缓存的视频也清掉重新下 */
+    fun retry(dropCache: Boolean = true) {
         val item = current ?: return
         vid?.let { Repo.invalidatePlay(it) }
-        play(item, positionMs)
+        play(item, positionMs, dropCache)
     }
 
     fun toggle() {
@@ -286,6 +350,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     fun background(hidden: Boolean) {
         if (released) return
         if (hidden) {
+            restoreJob?.cancel()
             saveProgress()
             // 听书模式开着、而且本来在放：声音接着放；否则立刻停
             if (!(Listen.on && wantPlay)) {
@@ -316,12 +381,15 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         // 退出播放页时放到哪：专辑架盒面从这里接着放（不回退到旧断点）
         current?.let { if (firstFrame) LastPlayed.set(it.seriesId, it.index, player.currentPosition) }
         released = true
+        held = null
         loadJob?.cancel()
         cancelPreload()
         val item = current; val from = source
         val h = if (toShelf && item != null && from != null && firstFrame) Handoff(player, item.seriesId, item.index, from) else null
         if (h == null || !h.alive) { player.release(); return }
         player.removeListener(listener)
+        restoreJob?.cancel()
+        videoOff(false)
         videoView = null
         player.volume = if (App.prefs().getBoolean("shelf.sound", true)) 1f else 0f
         player.setPlaybackSpeed(1f)

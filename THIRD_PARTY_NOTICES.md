@@ -24,6 +24,8 @@
 - Coil 2.7.0，Copyright Coil Contributors — https://github.com/coil-kt/coil
 - Accompanist（Coil 带入），Copyright Google LLC — https://github.com/google/accompanist
 - OkHttp 4.12.0、Okio，Copyright Square, Inc. — https://github.com/square/okhttp
+- ZXing Android Embedded 4.3.0，Copyright ZXing authors, Journey Mobile — https://github.com/journeyapps/zxing-android-embedded
+- ZXing core（上一项带入），Copyright ZXing authors — https://github.com/zxing/zxing
 - Guava（Media3 带入），Copyright Google Inc. — https://github.com/google/guava
 
 安装包里没有内置 LibVLC 或其他软件解码器，播放用的是系统解码器。

@@ -114,6 +114,11 @@ object MediaCache {
 
     fun bytes(context: Context): Long = try { cache(context.applicationContext).cacheSpace } catch (_: Throwable) { 0L }
 
+    /** 只清这一集（IO 线程调用）：缓存里混进坏数据时，不清掉的话重试读到的还是同一份 */
+    fun drop(context: Context, url: String) {
+        if (preloadable(url)) cache(context.applicationContext).removeResource(key(Uri.parse(url)))
+    }
+
     /** 「清除缓存」：缓存目录正被占着，不能直接删文件，按条目清 */
     fun clear(context: Context) {
         val c = cache(context.applicationContext)

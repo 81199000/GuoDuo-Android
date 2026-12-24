@@ -2,6 +2,7 @@ package me.rrmm.guoduo.ui
 
 import me.rrmm.guoduo.player.Listen
 import androidx.compose.material.icons.filled.DonutLarge
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.FirstPage
@@ -28,6 +29,9 @@ import android.content.Intent
 import android.app.Activity
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.InstallMobile
+import androidx.compose.material.icons.filled.ConnectedTv
+import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.SettingsRemote
 import me.rrmm.guoduo.data.TvStore
 import androidx.compose.material.icons.filled.Subtitles
@@ -136,6 +140,8 @@ fun SettingsScreen() {
     var qualityMenu by remember { mutableStateOf(false) }
     var gestureGuide by remember { mutableStateOf(false) }
     var tintPicker by remember { mutableStateOf(false) }
+    var ringPicker by remember { mutableStateOf(false) }
+    val ringNav = LocalNav.current
 
     LaunchedEffect(Unit) {
         cache = try { Api.cacheBytes(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
@@ -216,8 +222,19 @@ fun SettingsScreen() {
                             }
                         }
                         Divider()
-                        SettingRow(Icons.Filled.DonutLarge, GD.settingOrange, "灵动岛进度圈", "沉浸式播放时，进度绕着前摄挖孔画一圈") {
+                        SettingRow(Icons.Filled.DonutLarge, GD.settingOrange, "灵动岛进度圈", "沉浸式播放时，进度绕着前摄画一圈；没显示或没对准，可以自己调位置") {
                             Toggle("灵动岛进度圈", NavPrefs.cameraRing) { NavPrefs.cameraRing = it }
+                        }
+                        if (NavPrefs.cameraRing) {
+                            Divider()
+                            SettingRow(Icons.Filled.Palette, GD.settingOrange, "进度圈颜色", onClick = { ringPicker = true }) {
+                                Text(NavPrefs.ringTint.title, color = GD.text2, fontSize = 15.sp); Chevron()
+                            }
+                            Divider()
+                            SettingRow(Icons.Filled.CenterFocusStrong, GD.settingOrange, "进度圈位置和大小", onClick = { ringNav.ringAdjust() }) {
+                                val manual = NavPrefs.ringFit(RingScreen.of(androidx.compose.ui.platform.LocalView.current).key) != null
+                                Text(if (manual) "手动" else "自动", color = GD.text2, fontSize = 15.sp); Chevron()
+                            }
                         }
                     }
                     Group("播放菜单", footer = "菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。灵动岛开关在上面「灵动岛进度圈」。") {
@@ -265,7 +282,13 @@ fun SettingsScreen() {
                     Group("连电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
                         SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "连接遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
                         Divider()
-                        SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装果多 TV 到电视", "手机直接给安卓电视装，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
+                        SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装到电视", "手机直接给安卓电视装应用，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
+                        Divider()
+                        SettingRow(Icons.Filled.ConnectedTv, GD.settingBlue, "电视桌面", "给电视装 Aerial 桌面，随时能恢复", onClick = { nav.tvDesktop() }) { Chevron() }
+                        Divider()
+                        SettingRow(Icons.Filled.Wallpaper, GD.settingBlue, "电视壁纸", "把手机里的图片、视频传到 Aerial 桌面", onClick = { nav.tvWallpaper() }) { Chevron() }
+                        Divider()
+                        SettingRow(Icons.Filled.PhotoLibrary, GD.settingBlue, "壁纸广场", "大家分享的电视壁纸，点一下传到电视", onClick = { nav.tvPlaza() }) { Chevron() }
                         Divider()
                         val tvs = TvStore.devices
                         if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
@@ -326,6 +349,8 @@ fun SettingsScreen() {
         },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消", color = GD.text2) } },
     )
+
+    if (ringPicker) RingTintDialog { ringPicker = false }
 
     // 菜单胶囊颜色（同 iOS DYNavTint：十五档，自定义填 #RRGGBB）
     if (tintPicker) AlertDialog(

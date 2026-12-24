@@ -20,8 +20,10 @@ android {
         minSdk = 26
         targetSdk = 35
         // -Pgd.versionCode=N 只给验更新流程用：出一个版本号更低的包，装上后看它能不能自己更新上来
-        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 12
-        versionName = "2.0.2"
+        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 13
+        versionName = "2.1.0"
+        // -Pgd.plazaBase=http://… 只给本机测试壁纸广场后台用
+        buildConfigField("String", "PLAZA_BASE", "\"${findProperty("gd.plazaBase") ?: "https://oneduo.app"}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures {
@@ -65,5 +67,8 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")   // 听书：锁屏 / 通知栏的播放控制 + 后台保活
+    implementation("androidx.media3:media3-transformer:1.5.1")   // 电视壁纸：竖屏视频补成横屏、上传前转码
+    implementation("androidx.media3:media3-effect:1.5.1")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")   // 扫电视上的二维码（Apache-2.0）
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
 }

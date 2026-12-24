@@ -149,19 +149,21 @@ object HomeModel {
     var history by mutableStateOf<List<Store.Item>>(emptyList())
     var favorites by mutableStateOf<List<Store.Item>>(emptyList())
     private val inflight = HashSet<String>()
-    /** 红果榜单翻页游标（专辑首页滑到架尾续加载用）：下一页偏移、会话、还有没有 */
+    /** 翻页游标（专辑首页滑到架尾续加载用）：下一页（红果 = 偏移量，西饭 / 河马 = 页码）、会话、还有没有 */
     private data class Cursor(val next: Int, val session: String, val more: Boolean)
     private val cursors = HashMap<String, Cursor>()
     private val moreInflight = HashSet<String>()
 
-    fun hasMore(zone: String, board: String): Boolean = otherSource(zone) == null && (cursors["$zone|$board"]?.more ?: true)
+    fun hasMore(zone: String, board: String): Boolean = cursors["$zone|$board"]?.more ?: true
 
     /** 接着往后拉一页，去重后追加到这一行末尾 */
     suspend fun loadMore(zone: String, board: String) {
         val key = "$zone|$board"
-        val c = cursors[key] ?: Cursor(rows[key]?.size ?: 0, "", true)
-        if (otherSource(zone) != null || !c.more || !moreInflight.add(key)) return
+        val src = otherSource(zone)
+        val c = cursors[key] ?: Cursor(if (src == null) rows[key]?.size ?: 0 else 2, "", true)
+        if (!c.more || !moreInflight.add(key)) return
         try {
+            if (src != null) { loadMoreSource(src, key, board, c.next); return }
             val r = Api.rankIn(zone, board, c.next, c.session)
             val seen = (rows[key] ?: emptyList()).mapNotNull { it.seriesId }.toHashSet()
             val fresh = r.items.filter { it.seriesId != null && seen.add(it.seriesId) }
@@ -172,6 +174,21 @@ object HomeModel {
         } catch (_: Throwable) {
         } finally {
             moreInflight.remove(key)
+        }
+    }
+
+    /** 西饭 / 河马按页码往后拉；整页都是已有的就接着要下一页，一次最多连要 5 页 */
+    private suspend fun loadMoreSource(src: String, key: String, genre: String, first: Int) {
+        var page = first
+        repeat(5) {
+            val r = Api.sourceBrowse(src, genre, page)
+            val seen = (rows[key] ?: emptyList()).mapNotNull { it.seriesId }.toHashSet()
+            val fresh = r.items.filter { it.seriesId != null && seen.add(it.seriesId) }
+            android.util.Log.i("GuoDuo", "专辑架续页 $key page=$page got=${r.items.size} fresh=${fresh.size} more=${r.more}")
+            page++
+            cursors[key] = Cursor(page, "", r.more)
+            if (fresh.isNotEmpty()) { rows[key] = (rows[key] ?: emptyList()) + fresh; return }
+            if (!r.more) return
         }
     }
 
@@ -234,6 +251,7 @@ object HomeModel {
             if (src != null) {
                 val page = Api.sourceBrowse(src, board)
                 if (page.genres.isNotEmpty()) genres[zone] = page.genres
+                cursors[key] = Cursor(2, "", page.more)
                 rows[key] = page.items
             } else {
                 val r = Api.rankIn(zone, board)

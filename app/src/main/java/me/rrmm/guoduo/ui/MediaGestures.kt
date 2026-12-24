@@ -95,6 +95,8 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) {
                     if (mode != Mode.Idle && mode != Mode.Pass) event.changes.forEach { it.consume() }
+                    // 这一下点在画面上的按钮里，按钮已经处理了，不再当成单击画面
+                    else if (event.changes.any { it.isConsumed }) mode = Mode.Pass
                     break
                 }
                 if (pressed.size >= 2 && mode != Mode.Two && mode != Mode.Hold) {
@@ -154,7 +156,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                         g.onDoubleTap()
                     } else {
                         lastTap = now; lastTapAt = down.position
-                        if (g.immediateTap) g.onTap() else pending = launch { delay(260); gestures().onTap() }
+                        if (g.immediateTap) g.onTap() else pending = launch { delay(if (TapGuard.on) 350 else 260); gestures().onTap() }   // 防误触会在画面中间出按钮，等满双击的判定时间
                     }
                 }
                 Mode.Hold -> g.onHold(false)

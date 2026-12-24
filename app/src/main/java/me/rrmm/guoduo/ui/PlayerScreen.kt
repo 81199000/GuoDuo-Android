@@ -11,6 +11,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -37,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -61,9 +63,11 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.unit.sp
@@ -239,6 +243,15 @@ object Immersive {
     val on: Boolean get() = override ?: auto
 }
 
+/** 防误触：单击画面不直接暂停，先出暂停 / 播放键，点键才生效。默认关，开过就记住 */
+object TapGuard {
+    const val HIDE_MS = 3000L
+    private val state = mutableStateOf(App.prefs().getBoolean("tap_guard", false))
+    var on: Boolean
+        get() = state.value
+        set(v) { state.value = v; App.prefs().edit().putBoolean("tap_guard", v).apply() }
+}
+
 /** 手势提示每次启动只弹一次（同 iOS HGGestureHint，只记在内存里）。 */
 object GestureHint {
     var playerShown = false
@@ -311,6 +324,25 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
         }
     }
     private var anchor = 0L
+
+    /** 防误触：单击后画面中间的暂停键正露着 */
+    var tapButton by mutableStateOf(false)
+
+    /** 单击画面 / 触控板。防误触开着只管露出、收起按钮；暂停时按钮本来就一直在，点别处不动 */
+    fun tap() {
+        when {
+            !TapGuard.on -> holder.toggle()
+            !holder.userPaused -> tapButton = !tapButton
+        }
+    }
+
+    fun pressPlayKey() { holder.toggle(); tapButton = false }
+
+    fun toggleTapGuard() {
+        more = false; tapButton = false
+        TapGuard.on = !TapGuard.on
+        flash(if (TapGuard.on) "防误触：单击出按钮，点按钮才暂停" else "已关闭防误触")
+    }
 
     fun flash(text: String) {
         toast = text
@@ -509,8 +541,9 @@ fun PlayerPager(
                     holder.play(target)
                 } else {
                     // 自动接下一集：先让播放器换上（预加载过的几十毫秒就出画面），页码直接跳过去，
-                    // 不走翻页动画——动画那半秒滑进来的是下一集的封面，看着像「跳一下封面」
-                    holder.play(target)
+                    // 不走翻页动画——动画那半秒滑进来的是下一集的封面，看着像「跳一下封面」。
+                    // 新画面出来之前定住上一集最后一帧，加载慢也不垫封面
+                    holder.playNext(target)
                     pager.scrollToPage(next)
                 }
             }
@@ -556,7 +589,7 @@ fun PlayerPager(
         holder.background(false)
         Listen.detach()
         // 服务撤掉时媒体会话会把播放器的视频面清掉：回前台要把画面重新接上
-        if (wasListening) holder.reattachVideo()
+        if (wasListening || holder.videoOff) holder.reattachVideo()
     }
     // 听书时后台自己换了集（播放器已在放下一集，页码还停在上一集）：回前台把页码追上去。
     // 只认 Listen.autoAdvanced：它由"后台自动换集"置位，追完页清掉，普通翻页不会碰它
@@ -606,7 +639,7 @@ fun PlayerPager(
     }
     val current = holder.current
     LaunchedEffect(current?.key) {
-        ui.comments = false; ui.sub = null
+        ui.comments = false; ui.sub = null; ui.tapButton = false
         ui.favorite = try { current?.let { Api.isFavorite(it.seriesId) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
         ui.liked = try { current?.let { Api.isLiked(it) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
         ui.likeCount = null; ui.commentCount = null
@@ -624,6 +657,7 @@ fun PlayerPager(
     LaunchedEffect(holder.firstFrame, tabletop) {
         if (holder.firstFrame && tabletop && !GestureHint.consoleShown) { GestureHint.consoleShown = true; ui.hint = true }
     }
+    LaunchedEffect(ui.tapButton) { if (ui.tapButton) { delay(TapGuard.HIDE_MS); ui.tapButton = false } }
     LaunchedEffect(ui.hint) { if (ui.hint) { delay(6000); ui.hint = false } }
 
     BackHandler(ui.comments || ui.episodes || ui.sub != null || ui.cast) {
@@ -724,13 +758,13 @@ fun PlayerPager(
     }
     // 「更多」：胶囊旁边的对话框（同 iOS），盖在剧名/简介等所有图层上面；点外面任何地方收起
     if (item != null && !tabletop && !pip) Box(Modifier.fillMaxSize()) {
-        NavMorePanel(ui.more && chrome, item.title, moreItems(ui, series, onDetail = { detail() }, onEpisodes = episodes, onBack = if (series) onBack else null)) { ui.more = false }
+        NavMorePanel(ui.more && chrome, item.title, moreItems(ui, series, onDetail = { detail() }, onEpisodes = episodes)) { ui.more = false }
     }
     // 手势说明：第一次进播放页 1.2 秒后弹一次
     GestureGuideHost(eligible = holder.firstFrame && !tabletop && !pip)
     }
     // 清晰度 / 倍速 / 弹幕：从「更多」点进来，底部弹出对应选项（同 iOS openMoreSheet）
-    if (ui.sub != null && !ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.sub = null; detail() }, onBack = if (series) ({ ui.sub = null; onBack() }) else null)
+    if (ui.sub != null && !ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.sub = null; detail() })
     if (ui.cast && !tabletop && !pip) CastSheet(ui)
 }
 
@@ -785,8 +819,8 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
             // 桌面姿态手都放在下半屏的触控板上，画面不接手势，只留上下滑翻页
             if (!isCurrent || console) Modifier else Modifier.mediaGestures {
                 MediaGestures(
-                    onTap = { holder.toggle() },
-                    onDoubleTap = { ui.doubleTapLike() },
+                    onTap = { ui.tap() },
+                    onDoubleTap = { ui.tapButton = false; ui.doubleTapLike() },
                     onHold = { holder.boost(it) },
                     onHoldLock = { down -> if (down) holder.lockBoost() else holder.unlockBoost() },
                     onSeekStart = { ui.seekStart() },
@@ -809,12 +843,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
     ) {
         if (isCurrent) {
             // 铺满只在画面和屏幕同为竖或同为横时生效（同 iOS DYVideoFit）；否则完整显示
-            val box = maxWidth / maxHeight
-            val aspect = holder.aspect.coerceIn(0.3f, 3f)
-            val cover = ui.fill && (aspect < 1f) == (box < 1f)
-            val byWidth = (aspect > box) != cover
-            val w = if (byWidth) maxWidth else maxHeight * aspect
-            val h = if (byWidth) maxWidth / aspect else maxHeight
+            val (w, h) = videoSize(holder.aspect, ui.fill, maxWidth, maxHeight)
             // 环境光：竖屏剧左右有黑边时，把画面边缘延展到两侧（算法取自果多 TV），垫在视频下面
             var video by remember { mutableStateOf<TextureView?>(null) }
             if (holder.firstFrame) AmbientBackdrop(video, letterboxed = w < maxWidth - 8.dp, modifier = Modifier.fillMaxSize())
@@ -827,7 +856,12 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
         // 首帧出来之前垫封面，不闪黑。正在播的这一屏等 0.4 秒还没出画面才垫：预加载命中几十毫秒就出画面，不必闪一下封面
         var slow by remember(item.key, isCurrent) { mutableStateOf(!isCurrent) }
         if (isCurrent) LaunchedEffect(item.key) { delay(400); slow = true }
-        if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
+        // 自动接下一集：换集前后两屏都盖上一集最后一帧，页码跳过去的那一下也看不到封面
+        val held = holder.held?.takeIf { it.from == item.key || it.to == item.key }
+        if (held != null) {
+            val (w, h) = videoSize(held.aspect, ui.fill, maxWidth, maxHeight)
+            Image(remember(held) { held.image.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.requiredSize(w, h))
+        } else if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
         if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console)
         if (isCurrent) {
@@ -840,10 +874,34 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
                     Text(error, color = GD.text, fontSize = 14.sp)
                     TextButton(onClick = { holder.retry() }) { Text("重试", color = GD.accent) }
                 }
-                holder.buffering -> CircularProgressIndicator(color = GD.text, strokeWidth = 2.dp, modifier = Modifier.size(36.dp))
-                holder.userPaused && holder.firstFrame && !Pip.active -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = GD.onMedia2, modifier = Modifier.size(72.dp))
+                TapGuard.on && !console && !Pip.active && (ui.tapButton || (holder.userPaused && holder.firstFrame && !holder.buffering)) -> PlayKey(ui)
+                // 定住画面时头 0.4 秒不转圈：预加载命中马上就出画面，圈会闪一下
+                holder.buffering && (held == null || slow) -> CircularProgressIndicator(color = GD.text, strokeWidth = 2.dp, modifier = Modifier.size(36.dp))
+                // 防误触开着时触控板上已有能点的播放键，上半屏不再画一个点不动的
+                holder.userPaused && holder.firstFrame && !Pip.active && !(console && TapGuard.on) -> Icon(Icons.Filled.PlayArrow, contentDescription = "已暂停", tint = GD.onMedia2, modifier = Modifier.size(72.dp))
             }
         }
+    }
+}
+
+/** 画面在这一屏里画多大：铺满只在画面和屏幕同为竖或同为横时生效 */
+private fun videoSize(ratio: Float, fill: Boolean, maxWidth: Dp, maxHeight: Dp): Pair<Dp, Dp> {
+    val box = maxWidth / maxHeight
+    val aspect = ratio.coerceIn(0.3f, 3f)
+    val cover = fill && (aspect < 1f) == (box < 1f)
+    val byWidth = (aspect > box) != cover
+    return if (byWidth) maxWidth to maxWidth / aspect else maxHeight * aspect to maxHeight
+}
+
+/** 防误触的暂停 / 播放键 */
+@Composable
+fun PlayKey(ui: PlayerUi, modifier: Modifier = Modifier, background: Color = GD.scrim) {
+    val paused = ui.holder.userPaused
+    Box(
+        modifier.size(76.dp).clip(CircleShape).background(background).clickable { ui.pressPlayKey() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(if (paused) Icons.Filled.PlayArrow else Icons.Filled.Pause, contentDescription = if (paused) "播放" else "暂停", tint = GD.onMedia, modifier = Modifier.size(44.dp))
     }
 }
 

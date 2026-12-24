@@ -104,6 +104,33 @@ object AdbRecent {
     }
 }
 
+/** 能装到电视上的应用。[manifest] 有值就跟随发布地址取最新版，没有就用 [release]（和 latest.json 同样的字段） */
+data class TvApp(val id: String, val name: String, val summary: String, val pkg: String, val icon: String, val manifest: String, val release: JSONObject?)
+
+/** 官网后台（oneduo.app/tvapps-admin/）管的清单，同 iOS DTVCatalog。读不到用上次的，从没读到过用内置的 */
+object TvCatalog {
+    private const val KEY = "tv_catalog_v1"
+    private const val URL = "https://oneduo.app/api/tvapps?for=guoduo"
+    private val BUILT_IN = listOf(TvApp("guoduo", "果多 TV", "用遥控器看短剧", "me.rrmm.guoduo.tv", "", "https://dl.oneduo.app/guoduo/tv/latest.json", null))
+    // 包名要拼进发给电视的命令，只认标准写法
+    private val PKG = Regex("[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+")
+    private val ID = Regex("[a-z0-9]{2,40}")
+
+    suspend fun load(): List<TvApp> = try {
+        val raw = siteJson(URL) ?: throw IOException("HTTP 404")
+        parse(raw).also { App.prefs().edit().putString(KEY, raw).apply() }
+    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+        Log.i("GuoDuo", "电视应用清单没读到，用上次的：${e.message}")
+        try { App.prefs().getString(KEY, null)?.let(::parse) } catch (_: Exception) { null } ?: BUILT_IN
+    }
+
+    private fun parse(raw: String): List<TvApp> {
+        val a = JSONObject(raw).getJSONArray("items")
+        return List(a.length()) { i -> a.getJSONObject(i).let { TvApp(it.text("id"), it.text("name"), it.text("summary"), it.text("package"), it.text("icon"), it.text("manifest"), it.optJSONObject("release")) } }
+            .filter { PKG.matches(it.pkg) && ID.matches(it.id) && (it.manifest.isNotEmpty() || it.release != null) }
+    }
+}
+
 /** 「安装到电视」整条流程：连电视 → 等授权 → 下载安装包并校验 → 推过去装 → 打开 */
 class TvInstaller(private val context: Context, private val scope: CoroutineScope) {
     sealed interface Phase {
@@ -131,7 +158,7 @@ class TvInstaller(private val context: Context, private val scope: CoroutineScop
 
     fun cancel() { job?.cancel(); session?.close(); phase = Phase.Idle }
 
-    fun start(tv: AdbTv) {
+    fun start(tv: AdbTv, app: TvApp) {
         if (busy) return
         phase = Phase.Connecting; title = ""; before = null; version = ""; launched = false
         job = scope.launch {
@@ -142,18 +169,18 @@ class TvInstaller(private val context: Context, private val scope: CoroutineScop
             try {
                 withContext(Dispatchers.IO) {
                     s.connect { show(Phase.Approving) }
-                    val old = Regex("versionName=(\\S+)").find(s.shell("dumpsys package $PACKAGE | grep versionName"))?.groupValues?.get(1)
+                    val old = Regex("versionName=(\\S+)").find(s.shell("dumpsys package ${app.pkg} | grep versionName"))?.groupValues?.get(1)
                     withContext(Dispatchers.Main) { title = s.title; before = old; phase = Phase.Downloading(0f) }
-                    val apk = fetch(::ensureActive) { show(Phase.Downloading(it)) }
+                    val apk = fetch(app, ::ensureActive) { show(Phase.Downloading(it)) }
                     withContext(Dispatchers.Main) { phase = Phase.Installing(0f) }
                     s.install(apk) { ensureActive(); show(Phase.Installing(it)) }
                     AdbRecent.remember(tv.copy(name = s.title.ifEmpty { tv.name }))
-                    // 顺手打开；打不开不算安装失败
-                    val open = try { "Events injected" in s.shell("monkey -p $PACKAGE -c android.intent.category.LEANBACK_LAUNCHER 1") } catch (_: IOException) { false }
+                    // 顺手打开（先按电视应用，没有电视入口的按普通应用）；打不开不算安装失败
+                    val open = listOf("LEANBACK_LAUNCHER", "LAUNCHER").any { try { "Events injected" in s.shell("monkey -p ${app.pkg} -c android.intent.category.$it --pct-syskeys 0 1") } catch (_: IOException) { false } }
                     withContext(Dispatchers.Main) { launched = open }
                 }
                 phase = Phase.Done
-                Log.i("GuoDuo", "装电视 完成 ${s.title} ${before ?: "新装"} → $version 打开=$launched")
+                Log.i("GuoDuo", "装电视 完成 ${app.name} ${s.title} ${before ?: "新装"} → $version 打开=$launched")
             } catch (e: CancellationException) { throw e } catch (e: Throwable) {
                 Log.i("GuoDuo", "装电视 失败 ${e.javaClass.simpleName}: ${e.message}")
                 ensureActive()
@@ -162,14 +189,14 @@ class TvInstaller(private val context: Context, private val scope: CoroutineScop
         }
     }
 
-    private suspend fun fetch(alive: () -> Unit, progress: (Float) -> Unit): File {
-        val m = try { siteJson(MANIFEST)?.let { JSONObject(it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { throw AdbError("获取电视版安装包信息失败，请检查手机网络") }
-            ?: throw AdbError("电视版安装包还没有发布，请稍后再试")
+    private suspend fun fetch(app: TvApp, alive: () -> Unit, progress: (Float) -> Unit): File {
+        val m = try { if (app.manifest.isEmpty()) app.release else siteJson(app.manifest)?.let { JSONObject(it) } } catch (e: CancellationException) { throw e } catch (_: Exception) { throw AdbError("获取${app.name}安装包信息失败，请检查手机网络") }
+            ?: throw AdbError("${app.name}安装包还没有发布，请稍后再试")
         val ver = m.text("version"); val url = m.text("url"); val sha = m.text("sha256").lowercase(); val size = m.optLong("size")
-        if (!url.startsWith("https://") || sha.length != 64 || size <= 0) throw AdbError("电视版安装包信息不完整，请稍后再试")
+        if (!url.startsWith("https://") || sha.length != 64 || size <= 0) throw AdbError("${app.name}安装包信息不完整，请稍后再试")
         withContext(Dispatchers.Main) { version = ver; this@TvInstaller.size = size }
         val dir = File(context.cacheDir, "tv").apply { mkdirs() }
-        val out = File(dir, "guoduo-tv-$sha.apk")
+        val out = File(dir, "${app.id}-tv-$sha.apk")
         dir.listFiles()?.forEach { if (it != out) it.delete() }
         if (out.isFile && out.length() == size && digest(out) == sha) { progress(1f); return out }
         val c = URL(url).openConnection() as HttpURLConnection
@@ -186,7 +213,7 @@ class TvInstaller(private val context: Context, private val scope: CoroutineScop
                     if (got - tick > size / 100) { tick = got; progress((got.toFloat() / size).coerceAtMost(1f)) }
                 }
             } }
-        } catch (_: IOException) { out.delete(); throw AdbError("下载电视版安装包失败，请检查手机网络") } finally { c.disconnect() }
+        } catch (_: IOException) { out.delete(); throw AdbError("下载${app.name}安装包失败，请检查手机网络") } finally { c.disconnect() }
         if (out.length() != size || digest(out) != sha) { out.delete(); throw AdbError("安装包校验没通过，请重试") }
         progress(1f)
         return out
@@ -196,10 +223,5 @@ class TvInstaller(private val context: Context, private val scope: CoroutineScop
         val md = MessageDigest.getInstance("SHA-256")
         f.inputStream().use { i -> val b = ByteArray(64 * 1024); while (true) { val n = i.read(b); if (n <= 0) break; md.update(b, 0, n) } }
         return md.digest().joinToString("") { "%02x".format(it) }
-    }
-
-    private companion object {
-        const val PACKAGE = "me.rrmm.guoduo.tv"
-        const val MANIFEST = "https://dl.oneduo.app/guoduo/tv/latest.json"
     }
 }

@@ -6,6 +6,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import ink.pengfei.lvguo.net.OtherSources
 import me.rrmm.guoduo.data.Offline
 import android.content.Context
 import android.view.TextureView
@@ -70,6 +71,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Update
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -203,6 +205,8 @@ private data class ShelfItem(
     /** 继续观看的断点（有就按它续播） */
     val resumeIndex: Int? = null,
     val resumeMs: Long = 0,
+    /** 总集数：没有热度和播放量时第一行显示它，免得和下面的标签重复 */
+    val episodes: Int = 0,
 ) { val id get() = ref.id }
 
 private sealed interface ShelfKind {
@@ -233,6 +237,9 @@ private val onlineCategories = listOf(
     ShelfCategory("season", "系列剧新季", Icons.Filled.Layers, ShelfKind.Rank("series_album", "series_album_new_rank")),
     ShelfCategory("followed", "收藏最多", Icons.Filled.Bookmark, ShelfKind.Rank("all", "ranklist_followed")),
     ShelfCategory("prestige", "臻果精选", Icons.Filled.WorkspacePremium, ShelfKind.Rank("all", "ranklist_prestige")),
+    // 另外两个片源各一架（board 空 = 它们的默认题材），不再往下细分
+    ShelfCategory("xifan", "西饭热播", Icons.Filled.VideoLibrary, ShelfKind.Rank(OtherSources.XIFAN, "")),
+    ShelfCategory("hema", "河马短剧", Icons.Filled.VideoLibrary, ShelfKind.Rank(OtherSources.HEMA, "")),
 )
 
 /** 盒子下面的统计 / 标签 / 主演（详情接口取，按剧缓存） */
@@ -538,7 +545,7 @@ fun ShelfHome() {
         }
         is ShelfKind.Rank -> model.rows[k.key]?.map { s ->
             val tags = (s.category ?: "").split(Regex("[,，/、· ]+")).filter { it.isNotBlank() }.take(2)
-            ShelfItem(s.ref(), s.intro ?: "", tags.joinToString(" · ").ifEmpty { if (s.episodeCount > 0) "共${s.episodeCount}集" else "" }, s.playCount, tags)
+            ShelfItem(s.ref(), s.intro ?: "", tags.joinToString(" · ").ifEmpty { if (s.episodeCount > 0) "共${s.episodeCount}集" else "" }, s.playCount, tags, episodes = if (tags.isEmpty()) 0 else s.episodeCount)
         }
     }
     val items = itemsFor(category)?.let { list ->
@@ -603,7 +610,8 @@ fun ShelfHome() {
             val d = Api.detail(id)
             infos[id] = ShelfInfo(d.heatText, d.playCount, listOfNotNull(d.hotTag.takeIf { it.isNotEmpty() }), d.actors.toList(), d.intro)
         } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
-        if (seasons[id] == null) try {
+        // 西饭 / 河马没有选季
+        if (seasons[id] == null && !OtherSources.`is`(id)) try {
             val list = Api.seasons(id).map { ShelfSeason(it.id, it.title, it.cover, it.number) }.sortedBy { it.number }
             seasons[id] = list
             list.forEach { s -> if (seasons[s.id] == null) seasons[s.id] = list }   // 同系列各季都记上
@@ -961,7 +969,7 @@ private fun Stats(it: ShelfItem) {
     val plays = (info?.plays?.takeIf { it > 0 } ?: it.plays.takeIf { it > 0 })?.let { "${count(it)}播放" }
     val parts = listOfNotNull(heat?.let { Icons.Filled.LocalFireDepartment to it }, plays?.let { Icons.Filled.PlayArrow to it })
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (parts.isEmpty()) Text(it.subtitle.ifEmpty { " " }, color = white.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1)
+        if (parts.isEmpty()) Text(if (it.episodes > 0) "共${it.episodes}集" else it.subtitle.ifEmpty { " " }, color = white.copy(alpha = 0.72f), fontSize = 13.sp, maxLines = 1)
         parts.forEach { (icon, text) ->
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(icon, contentDescription = null, tint = GD.shelfIcon, modifier = Modifier.size(12.dp))

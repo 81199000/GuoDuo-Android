@@ -214,7 +214,8 @@ object Feedback {
         if (s.length > 1_000_000) s = s.substring(s.length - 1_000_000).substringAfter('\n')
         s = s.replace(Regex("(?<!\\d)(1[3-9]\\d)\\d{4}(\\d{4})(?!\\d)"), "$1****$2")
         val head = "$appVersion · $device · $system\n"
-        (head + s).toByteArray(Charsets.UTF_8).takeIf { s.isNotBlank() }
+        val lastError = PlayErrorLog.text()
+        (head + lastError + s).toByteArray(Charsets.UTF_8).takeIf { s.isNotBlank() || lastError.isNotEmpty() }
     } catch (e: Throwable) { Log.i(TAG, "反馈 取日志失败 ${e.message}"); null }
 
     fun logSize(): Int? = logTail()?.size
@@ -340,4 +341,18 @@ object Feedback {
         if (a == null) return emptyList()
         return (0 until a.length()).mapNotNull { i -> a.optJSONObject(i)?.let { Stage(it.optString("stage"), it.optString("at")) } }
     }
+}
+
+/** 最近一次播放错误的详情，存在本机：logcat 只有本进程的，重开 App 后就看不到之前的错误了 */
+object PlayErrorLog {
+    private const val KEY = "last_play_error"
+    private const val MAX = 6000
+
+    fun save(e: Throwable, where: String) = try {
+        val at = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        val code = (e as? androidx.media3.common.PlaybackException)?.errorCodeName ?: ""
+        App.prefs().edit().putString(KEY, "$at ${BuildConfig.VERSION_NAME} $code $where\n${Log.getStackTraceString(e)}".take(MAX)).apply()
+    } catch (_: Throwable) { }
+
+    fun text(): String = App.prefs().getString(KEY, null)?.let { "--------- 最近一次播放错误\n${it.trimEnd()}\n" } ?: ""
 }

@@ -45,13 +45,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.CropPortrait
+import androidx.compose.material.icons.filled.DoNotTouch
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Fullscreen
@@ -222,10 +222,11 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 
 // MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
 
-fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit, onBack: (() -> Unit)?): List<NavMoreItem> = buildList {
+fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit): List<NavMoreItem> = buildList {
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
     add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
+    add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
     add(NavMoreItem("tv", "投到电视", Icons.Filled.Tv) { ui.openCast() })
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
@@ -234,7 +235,6 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
-    if (onBack != null) add(NavMoreItem("back", "返回", Icons.Filled.ChevronLeft, action = onBack))
     @Suppress("UNUSED_EXPRESSION") onDetail
 }
 
@@ -256,7 +256,7 @@ private fun MoreItem(icon: ImageVector, title: String, on: Boolean = false, modi
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit, onBack: (() -> Unit)? = null) {
+fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = { ui.more = false; ui.sub = null },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -277,12 +277,12 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit, onBack: (() ->
                     add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
                     add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
                     add { m -> MoreItem(Icons.Filled.CropPortrait, if (ui.minimal) "退出极简" else "极简模式", on = ui.minimal, modifier = m) { ui.sub = null; ui.toggleMinimal() } }
+                    add { m -> MoreItem(Icons.Filled.DoNotTouch, "防误触", on = TapGuard.on, modifier = m) { ui.sub = null; ui.toggleTapGuard() } }
                     add { m -> MoreItem(Icons.Filled.Tv, "投到电视", modifier = m) { ui.openCast() } }
                     add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
                     if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
-                    // 同 iOS：下胶囊靠左 / 靠右一键换；剧集页多一格「返回」（右侧栏的返回键去掉了）
+                    // 同 iOS：下胶囊靠左 / 靠右一键换
                     add { m -> MoreItem(Icons.Filled.SwapHoriz, if (NavPrefs.left) "菜单靠右" else "菜单靠左", modifier = m) { NavPrefs.left = !NavPrefs.left } }
-                    if (onBack != null) add { m -> MoreItem(Icons.Filled.ChevronLeft, "返回", modifier = m, onClick = onBack) }
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     cells.chunked(cols).forEach { row ->

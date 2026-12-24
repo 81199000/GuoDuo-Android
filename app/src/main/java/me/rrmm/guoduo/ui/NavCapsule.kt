@@ -113,6 +113,9 @@ object NavPrefs {
     const val UP_KEY = "hg.twoFinger.up.v1"
     const val DOWN_KEY = "hg.twoFinger.down.v1"
     const val CAMERA_RING_KEY = "hg.cameraRing.v1"
+    const val RING_TINT_KEY = "hg.cameraRing.tint.v1"
+    const val RING_CUSTOM_KEY = "hg.cameraRing.tintCustom.v1"
+    const val RING_FIT_KEY = "hg.cameraRing.fit.v1."
     const val GUIDE_KEY = "hg.gestureGuide.v2"
 
     private val prefs get() = App.prefs()
@@ -153,6 +156,26 @@ object NavPrefs {
     var cameraRing: Boolean
         get() = ringState.value
         set(v) { ringState.value = v; prefs.edit().putBoolean(CAMERA_RING_KEY, v).apply() }
+
+    private val ringFits = androidx.compose.runtime.mutableStateMapOf<String, RingFit?>()
+    /** 手动套的圈，一块屏一份（折叠屏内外屏分开记）；null = 自动识别 */
+    fun ringFit(screen: String): RingFit? =
+        if (ringFits.containsKey(screen)) ringFits[screen] else RingFit.parse(prefs.getString(RING_FIT_KEY + screen, null))
+    fun setRingFit(screen: String, fit: RingFit?) {
+        ringFits[screen] = fit
+        prefs.edit().run { if (fit == null) remove(RING_FIT_KEY + screen) else putString(RING_FIT_KEY + screen, fit.raw()) }.apply()
+    }
+
+    private var ringTintState = mutableStateOf(RingTint.of(prefs.getString(RING_TINT_KEY, null)))
+    /** 进度圈颜色，默认彩虹（同抖Duo） */
+    var ringTint: NavTint
+        get() = ringTintState.value
+        set(v) { ringTintState.value = v; prefs.edit().putString(RING_TINT_KEY, v.raw).apply() }
+
+    private var ringCustomState = mutableStateOf(prefs.getString(RING_CUSTOM_KEY, null) ?: TINT_CUSTOM_DEFAULT)
+    var ringCustom: String
+        get() = ringCustomState.value
+        set(v) { ringCustomState.value = v; prefs.edit().putString(RING_CUSTOM_KEY, v).apply() }
 
     var guideShown: Boolean
         get() = prefs.getBoolean(GUIDE_KEY, false)
@@ -436,10 +459,7 @@ fun capsulePath(origin: Offset, s: Size): Path {
 
 // MARK: - 沉浸时绕摄像头挖孔一圈的进度（同 iOS HGCameraRing）
 
-/**
- * 挖孔位置取系统给的 displayCutout：小圆孔（8–70dp 见方）画圆环、横药丸（宽 > 高×2、高 20–50）画药丸环；
- * 刘海（整条横带）不算；拿不到就画在屏顶居中。白细线 2.5、离孔 3、顶端正中顺时针。
- */
+/** 用户手动套过就按手动的画；否则只画正圆，认不准（长条、药丸、刘海、没有挖孔）就不画。线宽 2.5、离孔 3、顶端正中顺时针，颜色在设置里选。 */
 @Composable
 fun CameraRing(holder: PlayerHolder, modifier: Modifier = Modifier) {
     val view = LocalView.current
@@ -447,72 +467,82 @@ fun CameraRing(holder: PlayerHolder, modifier: Modifier = Modifier) {
     var origin by remember { mutableStateOf(Offset.Zero) }
     val config = androidx.compose.ui.platform.LocalConfiguration.current
     // 转屏 / 折叠切屏后重取（挖孔会从顶边换到侧边）
-    val cut: RectF? = remember(view.rootWindowInsets, config.orientation, config.screenWidthDp, config.screenHeightDp) {
+    val auto: RectF? = remember(view.rootWindowInsets, config.orientation, config.screenWidthDp, config.screenHeightDp) {
         CameraCutout.find(view, density.density)
     }
+    val screen = RingScreen.of(view)
+    val fit = if (RingScreen.split(view)) null else NavPrefs.ringFit(screen.key)
+    val cut = fit?.let { screen.toWindow(it) } ?: auto ?: return
     val duration = holder.durationMs
     val target = if (duration > 0) (holder.positionMs.toFloat() / duration).coerceIn(0f, 1f) else 0f
     val anim = remember { Animatable(target) }
     LaunchedEffect(target) { if (target < anim.value) anim.snapTo(target) else anim.animateTo(target, tween(250, easing = LinearEasing)) }
+    val tint = NavPrefs.ringTint
+    val custom = NavPrefs.ringCustom
+    val spin = ringSpin(tint)
     Canvas(modifier.fillMaxSize().onGloballyPositioned { origin = it.boundsInWindow().topLeft }.semantics { contentDescription = "挖孔进度圈" }) {
-        val gap = 3.dp.toPx()
-        val line = 2.5.dp.toPx()
-        val rect = cut?.let { androidx.compose.ui.geometry.Rect(it.left - origin.x, it.top - origin.y, it.right - origin.x, it.bottom - origin.y) }
-            ?: run {
-                // 拿不到挖孔：屏顶居中一个 20dp 的圈
-                val d = 20.dp.toPx(); val cx = size.width / 2; val cy = 14.dp.toPx()
-                androidx.compose.ui.geometry.Rect(cx - d / 2, cy - d / 2, cx + d / 2, cy + d / 2)
-            }
-        val round = abs(rect.width - rect.height) < min(rect.width, rect.height) * 0.3f
-        val o = gap + line / 2
-        val box = if (round) {
-            val rr = max(rect.width, rect.height) / 2 + o
-            androidx.compose.ui.geometry.Rect(rect.center.x - rr, rect.center.y - rr, rect.center.x + rr, rect.center.y + rr)
-        } else androidx.compose.ui.geometry.Rect(rect.left - o, rect.top - o, rect.right + o, rect.bottom + o)
-        val path = capsulePath(box.topLeft, box.size)
-        drawPath(path, GD.onMedia.copy(alpha = 0.18f), style = Stroke(line))
-        val part = Path()
-        val m = PathMeasure().apply { setPath(path, false) }
-        m.getSegment(0f, m.length * max(anim.value, 0.004f), part, true)
-        drawPath(part, GD.navBlack.copy(alpha = 0.45f), style = Stroke(line + 1.5.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(part, GD.onMedia, style = Stroke(line, cap = StrokeCap.Round))
+        drawCameraRing(RectF(cut).apply { offset(-origin.x, -origin.y) }, max(anim.value, 0.004f), tint, custom, spin?.value ?: 0f)
     }
 }
 
 /**
- * 找摄像头挖孔，适配各机型：
- * 1. Android 12+ 优先用系统给的真实挖孔轮廓 cutoutPath（厂商按自家屏幕填，最准）；
- * 2. 退回 boundingRects：小圆孔 / 双摄药丸 / 横屏时侧边竖药丸都认；
- *    有些机型把整条状态栏横带报成挖孔，这时取横带中间一个方块（居中挖孔机型最多）；
- * 3. 都拿不到（屏下摄像头、无挖孔）返回 null，调用方画在屏顶居中。
+ * 找前摄那个圆。只信系统给的真实轮廓 cutoutPath（Android 12+）：
+ * 1. 轮廓本身是正圆：就是它；
+ * 2. 轮廓是从屏幕边缘包到摄像头的长条：里侧那头确实是半圆，才取那个圆；
+ * 3. 其它都返回 null，不画。boundingRects 只是从屏幕边缘包过来的外框，看不出圆在哪，不拿来猜。
  */
 object CameraCutout {
+    private var logged = ""
+
     fun find(view: android.view.View, dp: Float): RectF? {
-        val c = view.rootWindowInsets?.displayCutout ?: return null
-        if (android.os.Build.VERSION.SDK_INT >= 31) {
-            c.cutoutPath?.let { path ->
-                val b = RectF(); path.computeBounds(b, true)
-                if (!b.isEmpty && plausible(b, dp)) return b
-            }
-        }
-        for (r in c.boundingRects) {
-            val b = RectF(r)
-            if (plausible(b, dp)) return b
-            val w = b.width() / dp; val h = b.height() / dp
-            if (w > h * 4 && h in 16f..60f) {
-                val s = b.height() * 0.62f
-                return RectF(b.centerX() - s / 2, b.centerY() - s / 2, b.centerX() + s / 2, b.centerY() + s / 2)
-            }
-        }
-        return null
+        val c = view.rootWindowInsets?.displayCutout
+        val path = if (c != null && android.os.Build.VERSION.SDK_INT >= 31) c.cutoutPath else null
+        val w = view.rootView.width.toFloat(); val h = view.rootView.height.toFloat()
+        val shapes = ArrayList<String>()
+        val hit = path?.let { inPath(it, w, h, dp, shapes) }
+        // 真机各家报法不一样，记下来，用户反馈的日志里能看到
+        val s = "挖孔 窗口${w.toInt()}x${h.toInt()} 密度$dp 轮廓$shapes 外框${c?.boundingRects?.map { it.toShortString() }} → ${hit?.toShortString() ?: "不画"}"
+        if (s != logged) { logged = s; android.util.Log.i("GuoDuo", s) }
+        return hit
     }
 
-    /** 小圆孔、横药丸、竖药丸算；整条刘海不算 */
-    private fun plausible(b: RectF, dp: Float): Boolean {
-        val w = b.width() / dp; val h = b.height() / dp
-        return (w in 6f..70f && h in 6f..70f) ||
-            (w > h * 1.6f && w <= 140f && h in 6f..50f) ||
-            (h > w * 1.6f && h <= 140f && w in 6f..50f)
+    /** 逐段轮廓找圆，第一个认得准的就是；shapes 收每段的外框，写日志用 */
+    fun inPath(path: android.graphics.Path, w: Float, h: Float, dp: Float, shapes: MutableList<String>): RectF? {
+        var hit: RectF? = null
+        val m = android.graphics.PathMeasure(path, false)
+        do {
+            val len = m.length
+            if (len <= 0f) continue
+            val p = FloatArray(2)
+            val pts = (0 until SAMPLES).map { m.getPosTan(len * it / SAMPLES, p, null); Offset(p[0], p[1]) }
+            val b = RectF(pts.minOf { it.x }, pts.minOf { it.y }, pts.maxOf { it.x }, pts.maxOf { it.y })
+            shapes += b.toShortString()
+            if (hit == null) hit = circle(pts, b, w, h, dp)
+        } while (m.nextContour())
+        return hit
+    }
+
+    private const val SAMPLES = 180
+
+    /** 轮廓上的点是不是真落在一个圆上；是就返回这个圆的外框 */
+    private fun circle(pts: List<Offset>, b: RectF, w: Float, h: Float, dp: Float): RectF? {
+        val d = min(b.width(), b.height()); val long = max(b.width(), b.height()); val r = d / 2
+        if (d / dp !in 6f..60f) return null
+        fun fits(cx: Float, cy: Float, part: List<Offset>): RectF? {
+            if (part.size < 12 || part.any { abs(kotlin.math.hypot(it.x - cx, it.y - cy) - r) > max(r * 0.08f, 1.5f) }) return null
+            return RectF(cx - r, cy - r, cx + r, cy + r)
+        }
+        if (long <= d * 1.08f) return fits(b.centerX(), b.centerY(), pts)
+        if (long > d * 4) return null
+        return if (b.height() > b.width()) when {
+            b.top <= dp -> (b.bottom - r).let { cy -> fits(b.centerX(), cy, pts.filter { it.y >= cy }) }
+            b.bottom >= h - dp -> (b.top + r).let { cy -> fits(b.centerX(), cy, pts.filter { it.y <= cy }) }
+            else -> null
+        } else when {
+            b.left <= dp -> (b.right - r).let { cx -> fits(cx, b.centerY(), pts.filter { it.x >= cx }) }
+            b.right >= w - dp -> (b.left + r).let { cx -> fits(cx, b.centerY(), pts.filter { it.x <= cx }) }
+            else -> null
+        }
     }
 }
 
@@ -629,7 +659,7 @@ object GestureGuide {
     fun items(up: TwoFingerChoice, down: TwoFingerChoice): List<GuideItem> = buildList {
         add(GuideItem("swipe", Icons.Filled.SwapVert, "上下滑", "切换上一集 / 下一集"))
         add(GuideItem("seek", Icons.Filled.SwapHoriz, "左右滑", "快退 / 快进"))
-        add(GuideItem("tap", Icons.Filled.TouchApp, "单击 · 双击 · 长按", "暂停继续 · 点赞 · 按住 2 倍速"))
+        add(GuideItem("tap", Icons.Filled.TouchApp, "单击 · 双击 · 长按", if (TapGuard.on) "出暂停键 · 点赞 · 按住 2 倍速" else "暂停继续 · 点赞 · 按住 2 倍速"))
         if (up != TwoFingerChoice.None) add(GuideItem("up", Icons.Filled.ArrowUpward, "双指上滑", up.title))
         if (down != TwoFingerChoice.None) add(GuideItem("down", Icons.Filled.ArrowDownward, "双指下滑", down.title))
         add(GuideItem("side", Icons.Filled.Gesture, "双指左滑 / 右滑", "剧集详情 / 返回"))

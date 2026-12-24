@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DoNotTouch
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Fullscreen
@@ -110,13 +111,15 @@ fun ConsolePane(
             Modifier.fillMaxSize().then(
                 if (locked) Modifier else Modifier.mediaGestures {
                     MediaGestures(
-                        immediateTap = true,
+                        // 防误触的按钮就在正中：等一下确认不是双击再出，免得双击的第二下点到它
+                        immediateTap = !TapGuard.on,
                         onTap = {
                             // 有展开的选项块时先收选项，不顺手暂停
-                            if (ui.sub != null) { ui.sub = null; tapToggled = false } else { holder.toggle(); tapToggled = true }
+                            if (ui.sub != null) { ui.sub = null; tapToggled = false } else { ui.tap(); tapToggled = !TapGuard.on }
                         },
                         onDoubleTap = {
                             if (tapToggled) { holder.toggle(); tapToggled = false }   // 撤回第一下的暂停
+                            ui.tapButton = false
                             ui.doubleTapLike()
                         },
                         onHold = { holder.boost(it) },
@@ -174,7 +177,12 @@ fun ConsolePane(
             else -> {
                 if (!showButtons) Brackets(Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 18.dp))
                 AnimatedVisibility(ui.hint, Modifier.align(Alignment.TopCenter).padding(top = 12.dp), enter = fadeIn(), exit = fadeOut()) {
-                    HintCard(listOf("触控板", "双指上 / 下滑：下一集 / 上一集", "双指左滑：详情　双指右滑：返回", "双指双击：铺满 / 完整画面", "单指左边上下滑：亮度　右边：音量", "单击暂停 / 继续　双击点赞　长按 2×"))
+                    HintCard(listOf("触控板", "双指上 / 下滑：下一集 / 上一集", "双指左滑：详情　双指右滑：返回", "双指双击：铺满 / 完整画面", "单指左边上下滑：亮度　右边：音量", if (TapGuard.on) "单击出暂停键　双击点赞　长按 2×" else "单击暂停 / 继续　双击点赞　长按 2×"))
+                }
+                // 防误触：按钮放在触控板空白处正中，让开下面常驻的按钮；选项块展开时先不出
+                if (TapGuard.on && ui.sub == null && (ui.tapButton || holder.userPaused)) {
+                    val bottom = with(LocalDensity.current) { if (showButtons) buttonsHeight.toDp() else 0.dp }
+                    Box(Modifier.fillMaxSize().padding(bottom = bottom), contentAlignment = Alignment.Center) { PlayKey(ui, background = GD.tileOff) }
                 }
                 AnimatedVisibility(showButtons, Modifier.align(Alignment.BottomCenter), enter = fadeIn(), exit = fadeOut()) {
                     Column(Modifier.fillMaxWidth().onSizeChanged { buttonsHeight = it.height }.navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -184,7 +192,7 @@ fun ConsolePane(
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val fits = maxWidth >= 68.dp * 10 + 8.dp * 9
+                            val fits = maxWidth >= 68.dp * 11 + 8.dp * 10
                             Row(
                                 if (fits) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -196,6 +204,7 @@ fun ConsolePane(
                                 Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
+                                Tile(Icons.Filled.DoNotTouch, "防误触", cell, on = TapGuard.on) { ui.toggleTapGuard() }
                                 Tile(Icons.Filled.Tv, "投到电视", cell) { ui.openCast() }
                                 if (ui.pipSupported) Tile(Icons.Filled.PictureInPictureAlt, "画中画", cell) { ui.enterPip() }
                                 Tile(Icons.Filled.LockOpen, "锁定", cell) { locked = true; ui.sub = null; ui.flash("触控板已锁定") }

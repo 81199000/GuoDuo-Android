@@ -17,6 +17,9 @@ import java.security.KeyPairGenerator
 import java.security.Signature
 import java.security.interfaces.RSAPrivateCrtKey
 import java.security.spec.PKCS8EncodedKeySpec
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /**
  * 极简 ADB 客户端（照 iOS HGAdb）：手机直连电视的 adbd（TCP 5555 老模式），推 APK 安装，不用电脑。
@@ -66,56 +69,139 @@ class AdbSession(private val host: String, private val port: Int) {
     private class Msg(val cmd: Int, val a0: Int, val a1: Int, val data: ByteArray)
     private class Stream(val local: Int, val remote: Int) { var closed = false; var inbox = ByteArray(0); val text get() = inbox.decodeToString() }
 
-    private companion object {
+    companion object {
+        /** pm 的英文报错翻成人话 */
+        fun friendly(out: String, app: String = "果多 TV"): String {
+            val o = out.trim()
+            return when {
+                "UPDATE_INCOMPATIBLE" in o || "SIGNATURE" in o -> "电视上已装的 $app 签名不同，请先在电视上卸载旧版再安装"
+                "INSUFFICIENT_STORAGE" in o -> "电视存储空间不足"
+                "VERSION_DOWNGRADE" in o -> "电视上已经是更新的版本"
+                "NO_MATCHING_ABIS" in o -> "这个安装包不支持你的电视 CPU"
+                "OLDER_SDK" in o -> "电视系统太老，装不了这个版本"
+                o.isEmpty() -> "安装没有返回结果"
+                else -> "安装失败：${o.take(160)}"
+            }
+        }
+    }
+
+    private object C {
         const val CNXN = 0x4e584e43; const val AUTH = 0x48545541; const val OPEN = 0x4e45504f
         const val OKAY = 0x59414b4f; const val CLSE = 0x45534c43; const val WRTE = 0x45545257
         const val PATH = "/data/local/tmp/guoduo-tv.apk"
     }
 
-    private val socket = Socket()
-    private lateinit var input: DataInputStream
+    /** 一条到电视的连接 */
+    private class Link(val host: String, val port: Int) {
+        val socket = Socket()
+        lateinit var input: DataInputStream
+        fun close() { try { socket.close() } catch (_: IOException) { } }
+
+        fun hello(timeoutMs: Int) {
+            try { socket.connect(InetSocketAddress(host, port), 6000) }
+            catch (_: IOException) { throw AdbError("连不上 $host：确认电视已打开 ADB 调试，并且和手机在同一个 Wi-Fi") }
+            try { socket.tcpNoDelay = true; socket.soTimeout = timeoutMs; input = DataInputStream(socket.getInputStream().buffered(64 * 1024)) }
+            catch (_: IOException) { throw AdbError("电视断开了连接") }
+            send(C.CNXN, 0x01000001, 256 * 1024, "host::\u0000".toByteArray())
+        }
+
+        fun send(cmd: Int, a0: Int, a1: Int, data: ByteArray = ByteArray(0)) {
+            val b = ByteBuffer.allocate(24 + data.size).order(ByteOrder.LITTLE_ENDIAN)
+            b.putInt(cmd).putInt(a0).putInt(a1).putInt(data.size).putInt(data.sumOf { it.toInt() and 0xff }).putInt(cmd.inv()).put(data)
+            try { socket.getOutputStream().write(b.array()) } catch (_: IOException) { throw AdbError("电视断开了连接") }
+        }
+
+        fun read(): Msg = try {
+            val h = ByteBuffer.wrap(ByteArray(24).also { input.readFully(it) }).order(ByteOrder.LITTLE_ENDIAN)
+            val cmd = h.getInt(0); val len = h.getInt(12)
+            if (h.getInt(20) != cmd.inv() || len !in 0..(16 shl 20)) throw AdbError("电视返回了无法识别的数据，可能不是 ADB 端口")
+            Msg(cmd, h.getInt(4), h.getInt(8), ByteArray(len).also { input.readFully(it) })
+        } catch (e: AdbError) { throw e
+        } catch (_: SocketTimeoutException) { throw AdbError("电视没有回应，请确认电视开着、和手机在同一个 Wi-Fi")
+        } catch (_: IOException) { throw AdbError("电视断开了连接") }
+    }
+
+    @Volatile private var link = Link(host, port)
+    /** close() 可能和等授权时的探测同时发生，下面两个只在锁里碰 */
+    private val lock = Any()
+    private var ended = false
+    private var probing: Link? = null
     private var maxData = 4096
     private var nextLocal = 1
     private var features = emptySet<String>()
     var title = ""; private set
 
-    fun close() { try { socket.close() } catch (_: IOException) { } }
+    fun close() { val p = synchronized(lock) { ended = true; probing }; link.close(); p?.close() }
 
-    private fun send(cmd: Int, a0: Int, a1: Int, data: ByteArray = ByteArray(0)) {
-        val b = ByteBuffer.allocate(24 + data.size).order(ByteOrder.LITTLE_ENDIAN)
-        b.putInt(cmd).putInt(a0).putInt(a1).putInt(data.size).putInt(data.sumOf { it.toInt() and 0xff }).putInt(cmd.inv()).put(data)
-        try { socket.getOutputStream().write(b.array()) } catch (_: IOException) { throw AdbError("电视断开了连接") }
+    private fun send(cmd: Int, a0: Int, a1: Int, data: ByteArray = ByteArray(0)) = link.send(cmd, a0, a1, data)
+    private fun read(): Msg = link.read()
+
+    /** onApproval：第一次连，电视正弹「允许 USB 调试」，等人点（最多 90 秒）。
+     *  有的电视点了允许却不在原来那条连接上回应：等的时候另开连接试签名，哪条先通就用哪条 */
+    fun connect(onApproval: () -> Unit) {
+        val first = link
+        val stop = AtomicBoolean(); val found = AtomicReference<Pair<Link, Msg>?>()
+        var probe: Thread? = null
+        var hello: Msg? = null; var failure: IOException? = null
+        try {
+            hello = greet(first) { onApproval(); probe = thread(isDaemon = true, name = "adb-probe") { probeUntilAllowed(first, stop, found) } }
+        } catch (e: IOException) { failure = e }
+        probe?.let { p ->
+            // 原连接断了：可能是点了允许后电视重启调试服务，也可能是点了拒绝，再试 10 秒就算了
+            if (hello == null) p.join(10_000)
+            stop.set(true); synchronized(lock) { probing }?.close(); p.interrupt(); p.join()
+            found.get()?.let { (l, m) ->
+                if (hello != null) l.close()
+                else {
+                    if (synchronized(lock) { if (!ended) link = l; ended }) { l.close(); throw AdbError("电视断开了连接") }
+                    hello = m
+                }
+            }
+        }
+        val m = hello ?: throw failure ?: AdbError("电视断开了连接")
+        maxData = m.a1.coerceIn(4096, 1 shl 20); banner(m.data.decodeToString())
     }
 
-    private fun read(): Msg = try {
-        val h = ByteBuffer.wrap(ByteArray(24).also { input.readFully(it) }).order(ByteOrder.LITTLE_ENDIAN)
-        val cmd = h.getInt(0); val len = h.getInt(12)
-        if (h.getInt(20) != cmd.inv() || len !in 0..(16 shl 20)) throw AdbError("电视返回了无法识别的数据，可能不是 ADB 端口")
-        Msg(cmd, h.getInt(4), h.getInt(8), ByteArray(len).also { input.readFully(it) })
-    } catch (e: AdbError) { throw e
-    } catch (_: SocketTimeoutException) { throw AdbError("电视没有回应，请确认电视开着、和手机在同一个 Wi-Fi")
-    } catch (_: IOException) { throw AdbError("电视断开了连接") }
-
-    /** onApproval：第一次连，电视正弹「允许 USB 调试」，等人点（最多 90 秒） */
-    fun connect(onApproval: () -> Unit) {
-        try { socket.connect(InetSocketAddress(host, port), 6000) }
-        catch (_: IOException) { throw AdbError("连不上 $host：确认电视已打开 ADB 调试，并且和手机在同一个 Wi-Fi") }
-        socket.tcpNoDelay = true
-        socket.soTimeout = 8000
-        input = DataInputStream(socket.getInputStream().buffered(64 * 1024))
-        send(CNXN, 0x01000001, 256 * 1024, "host::\u0000".toByteArray())
+    private fun greet(l: Link, onApproval: () -> Unit): Msg {
+        l.hello(8000)
         var step = 0
         while (true) {
-            val m = read()
+            val m = l.read()
             when {
-                m.cmd == CNXN -> { maxData = m.a1.coerceIn(4096, 1 shl 20); banner(m.data.decodeToString()); return }
-                m.cmd == AUTH && m.a0 == 1 -> when (step++) {
-                    0 -> send(AUTH, 2, 0, AdbKey.sign(m.data))
-                    1 -> { send(AUTH, 3, 0, AdbKey.publicPayload()); onApproval(); socket.soTimeout = 90_000 }
+                m.cmd == C.CNXN -> return m
+                m.cmd == C.AUTH && m.a0 == 1 -> when (step++) {
+                    0 -> l.send(C.AUTH, 2, 0, AdbKey.sign(m.data))
+                    1 -> { l.send(C.AUTH, 3, 0, AdbKey.publicPayload()); l.socket.soTimeout = 90_000; onApproval() }
                     else -> throw AdbError("电视拒绝了这台手机的授权，请在电视上选「允许」后重试")
                 }
-                m.cmd == CLSE -> throw AdbError("电视断开了连接")
+                m.cmd == C.CLSE -> throw AdbError("电视断开了连接")
             }
+        }
+    }
+
+    /** 只签名、不发公钥，所以电视不会再弹一次框。通了就掐掉还在等的旧连接 */
+    private fun probeUntilAllowed(first: Link, stop: AtomicBoolean, found: AtomicReference<Pair<Link, Msg>?>) {
+        val until = System.nanoTime() + 88_000_000_000L
+        while (System.nanoTime() < until) {
+            try { Thread.sleep(2000) } catch (_: InterruptedException) { return }
+            val l = Link(host, port)
+            if (!synchronized(lock) { if (ended || stop.get()) false else { probing = l; true } }) return
+            val m = try { trySignature(l) } catch (_: IOException) { null }
+            synchronized(lock) { probing = null }
+            if (m != null) { found.set(l to m); first.close(); return }
+            l.close()
+        }
+    }
+
+    private fun trySignature(l: Link): Msg? {
+        l.hello(5000)
+        var signed = false
+        while (true) {
+            val m = l.read()
+            if (m.cmd == C.CNXN) return m
+            if (m.cmd != C.AUTH || m.a0 != 1 || signed) return null
+            signed = true
+            l.send(C.AUTH, 2, 0, AdbKey.sign(m.data))
         }
     }
 
@@ -128,12 +214,12 @@ class AdbSession(private val host: String, private val port: Int) {
 
     private fun open(service: String): Stream {
         val local = nextLocal++
-        send(OPEN, local, 0, (service + "\u0000").toByteArray())
+        send(C.OPEN, local, 0, (service + "\u0000").toByteArray())
         while (true) {
             val m = read()
             if (m.a1 != local) continue
-            if (m.cmd == OKAY) return Stream(local, m.a0)
-            if (m.cmd == CLSE) throw AdbError("电视拒绝了这个操作")
+            if (m.cmd == C.OKAY) return Stream(local, m.a0)
+            if (m.cmd == C.CLSE) throw AdbError("电视拒绝了这个操作")
         }
     }
 
@@ -142,9 +228,9 @@ class AdbSession(private val host: String, private val port: Int) {
         val m = read()
         if (m.a1 != s.local) return false
         when (m.cmd) {
-            OKAY -> return true
-            WRTE -> { s.inbox += m.data; send(OKAY, s.local, s.remote) }
-            CLSE -> s.closed = true
+            C.OKAY -> return true
+            C.WRTE -> { s.inbox += m.data; send(C.OKAY, s.local, s.remote) }
+            C.CLSE -> s.closed = true
         }
         return false
     }
@@ -154,7 +240,7 @@ class AdbSession(private val host: String, private val port: Int) {
         var off = 0
         while (off < data.size) {
             val end = minOf(off + maxData, data.size)
-            send(WRTE, s.local, s.remote, data.copyOfRange(off, end))
+            send(C.WRTE, s.local, s.remote, data.copyOfRange(off, end))
             while (!pump(s)) if (s.closed) return false
             off = end
         }
@@ -163,18 +249,22 @@ class AdbSession(private val host: String, private val port: Int) {
 
     private fun drain(s: Stream): String { while (!s.closed) pump(s); return s.text }
 
-    fun shell(cmd: String, timeoutMs: Int = 20_000): String { socket.soTimeout = timeoutMs; return drain(open("shell:$cmd")) }
+    fun shell(cmd: String, timeoutMs: Int = 20_000): String { link.socket.soTimeout = timeoutMs; return drain(open("shell:$cmd")) }
 
     /** 推 APK 安装；progress 0…1 是推送进度 */
     fun install(apk: File, progress: (Float) -> Unit) {
-        socket.soTimeout = 180_000
+        val out = installRaw(apk, progress)
+        if ("Success" !in out) throw AdbError(friendly(out))
+    }
+
+    /** 同上，但把电视的原始返回交给调用方判断（成功时含 `Success`） */
+    fun installRaw(apk: File, progress: (Float) -> Unit): String {
+        link.socket.soTimeout = 180_000
         if ("cmd" in features) {
             val out = viaCmd(apk, progress)
-            if ("Success" in out) return
-            if ("not found" !in out && "Can't find service" !in out) throw AdbError(friendly(out))
+            if ("Success" in out || ("not found" !in out && "Can't find service" !in out)) return out
         }
-        val out = viaPush(apk, progress)
-        if ("Success" !in out) throw AdbError(friendly(out))
+        return viaPush(apk, progress)
     }
 
     private fun chunks(apk: File, progress: (Float) -> Unit, each: (ByteArray) -> Boolean): Boolean {
@@ -200,27 +290,13 @@ class AdbSession(private val host: String, private val port: Int) {
 
     private fun viaPush(apk: File, progress: (Float) -> Unit): String {
         val s = open("sync:")
-        val spec = "$PATH,33206".toByteArray()
+        val spec = "${C.PATH},33206".toByteArray()
         val ok = write(s, frame("SEND", spec.size, spec)) &&
             chunks(apk, progress) { write(s, frame("DATA", it.size, it)) } &&
             write(s, frame("DONE", (System.currentTimeMillis() / 1000).toInt()))
         while (ok && s.inbox.size < 8 && !s.closed) pump(s)
         if (!s.text.startsWith("OKAY")) throw AdbError("把安装包推到电视失败（电视存储空间不足或没有写入权限）")
         write(s, frame("QUIT", 0))
-        return shell("pm install -r $PATH; rm -f $PATH", 120_000)
-    }
-
-    /** pm 的英文报错翻成人话 */
-    private fun friendly(out: String): String {
-        val o = out.trim()
-        return when {
-            "UPDATE_INCOMPATIBLE" in o || "SIGNATURE" in o -> "电视上已装的果多 TV 签名不同，请先在电视上卸载旧版再安装"
-            "INSUFFICIENT_STORAGE" in o -> "电视存储空间不足"
-            "VERSION_DOWNGRADE" in o -> "电视上已经是更新的版本"
-            "NO_MATCHING_ABIS" in o -> "这个安装包不支持你的电视 CPU"
-            "OLDER_SDK" in o -> "电视系统太老，装不了这个版本"
-            o.isEmpty() -> "安装没有返回结果"
-            else -> "安装失败：${o.take(160)}"
-        }
+        return shell("pm install -r ${C.PATH}; rm -f ${C.PATH}", 120_000)
     }
 }
