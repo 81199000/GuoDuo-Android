@@ -207,7 +207,7 @@ fun ConsolePane(
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
                                 Tile(Icons.Filled.DoNotTouch, "防误触", cell, on = TapGuard.on) { ui.toggleTapGuard() }
-                                Tile(Icons.Filled.Tv, "投到电视", cell) { ui.openCast() }
+                                Tile(Icons.Filled.Tv, castTitle, cell) { ui.openCast() }
                                 if (ui.pipSupported) Tile(Icons.Filled.PictureInPictureAlt, "画中画", cell) { ui.enterPip() }
                                 Tile(Icons.Filled.LockOpen, "锁定", cell) { locked = true; ui.sub = null; ui.flash("触控板已锁定") }
                                 Tile(Icons.Filled.Close, "退出", cell, onClick = onBack)

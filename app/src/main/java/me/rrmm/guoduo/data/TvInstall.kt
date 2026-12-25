@@ -57,7 +57,7 @@ class AdbScanner(private val context: Context, private val scope: CoroutineScope
         job?.cancel()
         devices.clear(); scanning = true
         job = scope.launch {
-            val me = withContext(Dispatchers.IO) { lanAddress() }
+            val me = withContext(Dispatchers.IO) { lanAddress(context) }
             noWifi = me == null
             if (me != null) coroutineScope {
                 val net = me.substringBeforeLast('.')
@@ -78,16 +78,16 @@ class AdbScanner(private val context: Context, private val scope: CoroutineScope
     } catch (_: Exception) { emptySet() }
 
     private fun probe(ip: String): Boolean = try { Socket().use { it.connect(InetSocketAddress(ip, 5555), 1200); true } } catch (_: IOException) { false }
+}
 
-    /** Wi-Fi / 网线那一路的本机 IPv4（开着代理、走着流量时默认网络不是它，所以逐个找） */
-    @Suppress("DEPRECATION")
-    private fun lanAddress(): String? {
-        val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
-        return cm.allNetworks.firstNotNullOfOrNull { n ->
-            val c = cm.getNetworkCapabilities(n) ?: return@firstNotNullOfOrNull null
-            if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || !(c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) null
-            else cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && !it.isLinkLocalAddress }?.hostAddress
-        }
+/** Wi-Fi / 网线那一路的本机 IPv4（开着代理、走着流量时默认网络不是它，所以逐个找） */
+@Suppress("DEPRECATION")
+internal fun lanAddress(context: Context): String? {
+    val cm = context.getSystemService(ConnectivityManager::class.java) ?: return null
+    return cm.allNetworks.firstNotNullOfOrNull { n ->
+        val c = cm.getNetworkCapabilities(n) ?: return@firstNotNullOfOrNull null
+        if (c.hasTransport(NetworkCapabilities.TRANSPORT_VPN) || !(c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) || c.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))) null
+        else cm.getLinkProperties(n)?.linkAddresses?.map { it.address }?.firstOrNull { it is Inet4Address && !it.isLinkLocalAddress }?.hostAddress
     }
 }
 

@@ -157,6 +157,10 @@ fun AppRoot(activity: Activity) {
             isAppearanceLightNavigationBars = !dark
         }
     }
+    // 普通投屏时电视从手机上拉片：不管停在哪一页都别熄屏
+    val casting = me.rrmm.guoduo.data.CastSession.target != null
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(casting) { view.keepScreenOn = casting; onDispose { view.keepScreenOn = false } }
     Themed(dark) { Root(activity, stack, tab) }
 }
 

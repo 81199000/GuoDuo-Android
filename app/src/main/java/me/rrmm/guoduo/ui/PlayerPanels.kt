@@ -245,7 +245,7 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
     add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
-    add(NavMoreItem("tv", "投到电视", Icons.Filled.Tv) { ui.openCast() })
+    add(NavMoreItem("tv", castTitle, Icons.Filled.Tv) { ui.openCast() })
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
     add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f) { ui.sub = MoreSub.Rate })
     add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on) { ui.sub = MoreSub.Danmaku })
@@ -297,7 +297,7 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
                     add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
                     add { m -> MoreItem(Icons.Filled.CropPortrait, if (ui.minimal) "退出极简" else "极简模式", on = ui.minimal, modifier = m) { ui.sub = null; ui.toggleMinimal() } }
                     add { m -> MoreItem(Icons.Filled.DoNotTouch, "防误触", on = TapGuard.on, modifier = m) { ui.sub = null; ui.toggleTapGuard() } }
-                    add { m -> MoreItem(Icons.Filled.Tv, "投到电视", modifier = m) { ui.openCast() } }
+                    add { m -> MoreItem(Icons.Filled.Tv, castTitle, modifier = m) { ui.openCast() } }
                     add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
                     if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
                     // 同 iOS：下胶囊靠左 / 靠右一键换

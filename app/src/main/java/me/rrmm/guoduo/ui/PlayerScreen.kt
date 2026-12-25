@@ -15,6 +15,8 @@ import ink.pengfei.lvguo.net.Session
 import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.data.RemoteTv
 import me.rrmm.guoduo.data.TvLink
+import me.rrmm.guoduo.data.CastSession
+import me.rrmm.guoduo.data.CastTarget
 import me.rrmm.guoduo.data.TvStore
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
@@ -382,6 +384,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 只绑过一台就直接投；没绑过或者不止一台，打开面板选 */
     fun openCast() {
         more = false; sub = null; comments = false; episodes = false
+        if (CastSession.target != null) { stopCast(); return }
         val tvs = TvStore.devices
         if (tvs.size == 1) castTo(tvs[0]) else cast = true
     }
@@ -397,6 +400,31 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
             catch (e: CancellationException) { throw e }
             catch (e: Throwable) { "投屏失败：${e.message ?: "电视没有回应"}" }
             flash(text)
+        }
+    }
+
+    /** 普通投屏：手机当片源推给电视。手机这集先停，可以接着划别的 */
+    fun startCast(context: android.content.Context, to: CastTarget) {
+        val item = holder.current ?: return
+        val position = holder.player.currentPosition
+        if (!holder.userPaused) holder.toggle()
+        scope.launch {
+            val text = try { CastSession.cast(context.applicationContext, item, position, to); "电视在放了" }
+            catch (e: CancellationException) { throw e }
+            catch (e: Throwable) { android.util.Log.i("GuoDuo", "cast 失败 $e"); "投屏失败：${e.message ?: "电视没有回应"}" }
+            flash(text, 3000)
+        }
+    }
+
+    /** 停止投屏：手机正停在电视放的那集就从电视的进度接着放；已经划走就只关电视，不动手机 */
+    fun stopCast() {
+        val casting = CastSession.key
+        scope.launch {
+            val at = CastSession.stop()
+            if (casting == null || holder.current?.key != casting) { flash("已停止投屏"); return@launch }
+            if (at != null && at > 1000) holder.seek(at)
+            if (holder.userPaused) holder.toggle()
+            flash("已收回手机")
         }
     }
     private var anchor = 0L
@@ -889,10 +917,13 @@ private fun VideoArea(
         AnimatedVisibility(ui.heart, Modifier.align(Alignment.Center), enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
             Icon(Icons.Filled.Favorite, contentDescription = null, tint = GD.accent, modifier = Modifier.size(96.dp))
         }
+        // 正在投屏的提示条：不跟菜单一起藏，随时能停
+        val casting = !Pip.active && (CastSession.target != null || CastSession.note != null)
+        if (casting) CastBanner(Modifier.align(Alignment.TopCenter).then(SideSafe).statusBarsPadding().padding(top = 50.dp)) { ui.stopCast() }
         val toast = ui.toast
         if (toast != null) Text(
             toast, color = GD.onMedia, fontSize = 13.sp,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 50.dp, start = 24.dp, end = 24.dp)
+            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (casting) 118.dp else 50.dp, start = 24.dp, end = 24.dp)
                 .background(GD.scrim, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
