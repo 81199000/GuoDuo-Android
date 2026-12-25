@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.media3.common.MediaItem
@@ -62,6 +64,7 @@ import kotlinx.coroutines.withContext
 import me.rrmm.guoduo.data.Album
 import me.rrmm.guoduo.data.DouyinCovers
 import me.rrmm.guoduo.data.DouyinLink
+import me.rrmm.guoduo.data.DouyinPermit
 import me.rrmm.guoduo.data.Plaza
 import me.rrmm.guoduo.data.PlazaAuthor
 import me.rrmm.guoduo.data.PlazaItem
@@ -346,10 +349,11 @@ fun TvPlazaShareScreen() {
             catch (e: CancellationException) { throw e } catch (e: Exception) { error = TvWallpaper.why(e) } finally { working = false }
         }
     }
+    DouyinChallenge()
     TvPage("分享抖音链接") {
-        Group("粘贴链接", footer = "不用审核，分享后所有人都能看到。服务器只保存链接，封面和视频由观看的手机直接从抖音读取。请只分享公开且适合当壁纸的作品。如涉及侵权或违规，我们会下架。") {
+        Group("粘贴链接", footer = "只能分享作者开放了下载的作品，AI 作品也一样。不用审核，分享后所有人都能看到。服务器只保存链接，封面和视频由观看的手机直接从抖音读取。请只分享公开且适合当壁纸的作品。如涉及侵权或违规，我们会下架。") {
             SettingRow(Icons.Filled.Link, GD.settingBlue, "抖音链接", "在抖音或抖多里复制链接，点右边粘贴") { Pill("粘贴") { share() } }
-            if (working) WorkRow("正在分享…", null)
+            if (working) WorkRow("正在确认作者是否开放下载并分享…", null)
             error?.let { ResultRow(it, false) }
         }
         SignGroup(!working)
@@ -359,6 +363,21 @@ fun TvPlazaShareScreen() {
                 Text(plazaName(i), color = GD.text, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp))
                 ResultRow(if (existed) "广场里已经有这个作品了" else "已分享到广场", true)
             }
+        }
+    }
+}
+
+/** 抖音要人机验证时弹出来，用户自己做完会自动继续 */
+@Composable
+internal fun DouyinChallenge() {
+    val web = DouyinPermit.challenge ?: return
+    Dialog(onDismissRequest = { DouyinPermit.giveUp() }, properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+        Column(Modifier.fillMaxWidth().padding(12.dp).clip(RoundedCornerShape(14.dp)).background(GD.surface)) {
+            Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("抖音要先验证一下，做完会自动继续", color = GD.text, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = { DouyinPermit.giveUp() }) { Text("取消", color = GD.accent) }
+            }
+            AndroidView({ (web.parent as? android.view.ViewGroup)?.removeView(web); web }, Modifier.fillMaxWidth().height(480.dp))
         }
     }
 }
