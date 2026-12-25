@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoNotTouch
@@ -202,6 +203,7 @@ fun ConsolePane(
                                 Tile(Icons.Filled.Hd, qualityLabel(ui), cell, on = sub == MoreSub.Quality) { ui.sub = if (sub == MoreSub.Quality) null else MoreSub.Quality }
                                 Tile(Icons.Filled.Speed, rateLabel(ui), cell, on = sub == MoreSub.Rate) { ui.sub = if (sub == MoreSub.Rate) null else MoreSub.Rate }
                                 Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
+                                Tile(Icons.Filled.Timer, me.rrmm.guoduo.player.SleepTimer.title, cell, on = sub == MoreSub.Sleep || me.rrmm.guoduo.player.SleepTimer.active) { ui.sub = if (sub == MoreSub.Sleep) null else MoreSub.Sleep }
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
                                 Tile(Icons.Filled.DoNotTouch, "防误触", cell, on = TapGuard.on) { ui.toggleTapGuard() }

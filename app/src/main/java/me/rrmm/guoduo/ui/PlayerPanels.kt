@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +95,7 @@ import me.rrmm.guoduo.data.Api
 import me.rrmm.guoduo.data.Comment
 import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.data.readable
+import me.rrmm.guoduo.player.SleepTimer
 import kotlin.math.abs
 
 val RATES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
@@ -141,6 +143,7 @@ private fun Option(text: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified, console: Boolean = false) {
     if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight, console); return }
+    if (sub == MoreSub.Sleep) { SleepOptions(modifier); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -151,9 +154,23 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
                     ui.holder.definitions.forEach { d -> Option(d.uppercase(), ui.quality == d || (ui.quality != "auto" && ui.quality !in ui.holder.definitions && ui.holder.definition == d)) { ui.pickQuality(d) } }
                 }
                 MoreSub.Rate -> RATES.forEach { r -> Option(rateText(r), ui.holder.rate == r) { ui.pickRate(r) } }
-                MoreSub.Danmaku -> Unit
+                MoreSub.Danmaku, MoreSub.Sleep -> Unit
             }
         }
+    }
+}
+
+/** 定时关闭：不定时 / 几分钟后 / 看完几集（同 iOS） */
+@Composable
+private fun SleepOptions(modifier: Modifier) {
+    val mode = SleepTimer.mode
+    Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("定时关闭", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Pill("不定时", !SleepTimer.active, Modifier.width(80.dp)) { SleepTimer.set(SleepTimer.Mode.Off) }
+        }
+        OptionRow("分钟后", SleepTimer.MINUTES.map { "$it 分" }, SleepTimer.MINUTES.indexOf((mode as? SleepTimer.Mode.Minutes)?.value), true) { SleepTimer.set(SleepTimer.Mode.Minutes(SleepTimer.MINUTES[it])) }
+        OptionRow("看完", SleepTimer.EPISODES.map { SleepTimer.episodeTitle(it) }, SleepTimer.EPISODES.indexOf((mode as? SleepTimer.Mode.Episodes)?.value), true) { SleepTimer.set(SleepTimer.Mode.Episodes(SleepTimer.EPISODES[it])) }
     }
 }
 
@@ -232,6 +249,7 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
     add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f) { ui.sub = MoreSub.Rate })
     add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on) { ui.sub = MoreSub.Danmaku })
+    add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active) { ui.sub = MoreSub.Sleep })
     if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
@@ -274,6 +292,7 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
                     add { m -> MoreItem(Icons.Filled.Hd, qualityLabel(ui), on = ui.sub == MoreSub.Quality, modifier = m) { ui.sub = if (ui.sub == MoreSub.Quality) null else MoreSub.Quality } }
                     add { m -> MoreItem(Icons.Filled.Speed, rateLabel(ui), on = ui.sub == MoreSub.Rate, modifier = m) { ui.sub = if (ui.sub == MoreSub.Rate) null else MoreSub.Rate } }
                     add { m -> MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = m) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku } }
+                    add { m -> MoreItem(Icons.Filled.Timer, SleepTimer.title, on = ui.sub == MoreSub.Sleep || SleepTimer.active, modifier = m) { ui.sub = if (ui.sub == MoreSub.Sleep) null else MoreSub.Sleep } }
                     add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
                     add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
                     add { m -> MoreItem(Icons.Filled.CropPortrait, if (ui.minimal) "退出极简" else "极简模式", on = ui.minimal, modifier = m) { ui.sub = null; ui.toggleMinimal() } }

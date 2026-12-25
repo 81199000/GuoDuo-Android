@@ -135,6 +135,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     }
 
     init {
+        SleepTimer.register(this)
         player.addListener(listener)
         scope.launch {
             var tick = 0
@@ -324,6 +325,25 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         preloadJob = null; preloadWriter = null; preloadKey = null
     }
 
+    /** 正在出声，或正在加载、加载完就会出声（定时关闭到点时判断要不要停） */
+    val sounding: Boolean get() = !released && error == null && !stoppedInBackground && (if (Listen.active) player.playWhenReady else wantPlay)
+
+    /** 定时关闭到点：停住，等用户自己点播放 */
+    fun holdForSleep() {
+        if (released) return
+        wantPlay = false
+        player.playWhenReady = false
+        saveProgress()
+    }
+
+    /** 定时关闭停在这一集末尾、后面不接：回到开头停着，再点播放从头放 */
+    fun rewindForSleep() {
+        holdForSleep()
+        positionMs = 0L
+        player.seekTo(0)
+        endedFor = null
+    }
+
     /** 换倍速（「更多」里选的） */
     fun rate(value: Float) { rate = value; applySpeed() }
 
@@ -381,6 +401,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         // 退出播放页时放到哪：专辑架盒面从这里接着放（不回退到旧断点）
         current?.let { if (firstFrame) LastPlayed.set(it.seriesId, it.index, player.currentPosition) }
         released = true
+        SleepTimer.unregister(this)
         held = null
         loadJob?.cancel()
         cancelPreload()

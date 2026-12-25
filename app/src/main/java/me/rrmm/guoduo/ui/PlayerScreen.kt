@@ -86,6 +86,7 @@ import me.rrmm.guoduo.data.SeriesRef
 import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.player.PlayerHolder
 import me.rrmm.guoduo.player.PlayerRelay
+import me.rrmm.guoduo.player.SleepTimer
 
 // MARK: 入口一：一部剧的播放页（上下滑切集）
 
@@ -258,7 +259,7 @@ object GestureHint {
     var consoleShown = false
 }
 
-enum class MoreSub { Quality, Rate, Danmaku }
+enum class MoreSub { Quality, Rate, Danmaku, Sleep }
 
 class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 沉浸式藏菜单中 */
@@ -344,9 +345,9 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
         flash(if (TapGuard.on) "防误触：单击出按钮，点按钮才暂停" else "已关闭防误触")
     }
 
-    fun flash(text: String) {
+    fun flash(text: String, ms: Long = 1400) {
         toast = text
-        scope.launch { delay(1400); if (toast == text) toast = null }
+        scope.launch { delay(ms); if (toast == text) toast = null }
     }
 
     private fun safely(block: suspend () -> Unit) {
@@ -530,6 +531,14 @@ fun PlayerPager(
                 val playing = holder.current ?: return@launch
                 val at = itemsLatest.indexOfFirst { it.key == playing.key }
                 val next = (if (at >= 0) at else pager.currentPage) + 1
+                // 定时关闭「看完几集」到数：有下一集就换过去停着，没有（或推荐流）就回到这集开头停着，同 iOS
+                if (SleepTimer.episodeEnded()) {
+                    val waiting = if (series) itemsLatest.getOrNull(next) else null
+                    if (waiting == null) { holder.rewindForSleep(); return@launch }
+                    if (Listen.active) { Listen.autoAdvanced = true; holder.play(waiting); holder.holdForSleep() }
+                    else { holder.playNext(waiting); holder.holdForSleep(); pager.scrollToPage(next) }
+                    return@launch
+                }
                 if (next >= itemsLatest.size) {
                     if (series) findNext(playing.seriesId)?.let { switchSeason(it, auto = true) }
                     return@launch
@@ -658,6 +667,9 @@ fun PlayerPager(
         if (holder.firstFrame && tabletop && !GestureHint.consoleShown) { GestureHint.consoleShown = true; ui.hint = true }
     }
     LaunchedEffect(ui.tapButton) { if (ui.tapButton) { delay(TapGuard.HIDE_MS); ui.tapButton = false } }
+    // 定时关闭触发：提示一下。只认进页面之后的那次
+    val firedAtOpen = remember { SleepTimer.fired }
+    LaunchedEffect(SleepTimer.fired) { if (SleepTimer.fired != firedAtOpen) ui.flash("定时关闭：已暂停", 3000) }
     LaunchedEffect(ui.hint) { if (ui.hint) { delay(6000); ui.hint = false } }
 
     BackHandler(ui.comments || ui.episodes || ui.sub != null || ui.cast) {
