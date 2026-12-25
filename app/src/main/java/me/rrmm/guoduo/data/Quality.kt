@@ -10,7 +10,7 @@ import ink.pengfei.lvguo.model.Gear
 
 /**
  * 清晰度设置（同 iOS HGQuality）：没选过就是「自动」。
- * 自动 = 按最近实测的下载速度，挑「码率 × 4 ≤ 网速」的最高一档；还没测到网速时先给最高档。
+ * 自动 = 按最近的下载速度，挑「码率 × 4 ≤ 网速」的最高一档；还没测到网速时先给最高档。
  */
 object Quality {
     const val KEY = "quality"
@@ -27,7 +27,7 @@ object Quality {
         chosen.evictAll()
     }
 
-    /** 各档大概的码率（同 iOS，按红果 HEVC 实测留了余量） */
+    /** 各档大概的码率（同 iOS，按红果 HEVC 估算，留了余量） */
     private fun bitrate(tier: Int): Double = when {
         tier >= 1000 -> 600_000.0
         tier >= 700 -> 350_000.0
@@ -50,7 +50,7 @@ object Quality {
 }
 
 /**
- * 实测下载速度。只算真正在等数据的时间：播放器缓冲够了会停下来不读，
+ * 统计下载速度。只算真正在等数据的时间：播放器缓冲够了会停下来不读，
  * 把停的那段也算进去，网速会被低估。
  */
 object NetMeter {
