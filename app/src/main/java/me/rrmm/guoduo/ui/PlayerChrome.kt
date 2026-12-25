@@ -114,8 +114,10 @@ fun PlayerChrome(ui: PlayerUi, onEpisodes: () -> Unit) {
                 .semantics { contentDescription = if (ui.favorite) "已收藏" else "未收藏" },
         ) {
             val item = ui.holder.current
-            BarButton(Icons.Filled.Favorite, ui.likeLabel, if (ui.liked) GD.accent else GD.onMedia, if (ui.liked) "已点赞" else "点赞") { ui.toggleLike() }
-            BarButton(Icons.Filled.Sms, ui.commentLabel, GD.onMedia, "评论", scale = min(121f / 132, 108f / 120)) { ui.comments = true }
+            if (ui.social) {
+                BarButton(Icons.Filled.Favorite, ui.likeLabel, if (ui.liked) GD.accent else GD.onMedia, if (ui.liked) "已点赞" else "点赞") { ui.toggleLike() }
+                BarButton(Icons.Filled.Sms, ui.commentLabel, GD.onMedia, "评论", scale = min(121f / 132, 108f / 120)) { ui.comments = true }
+            }
             BarButton(Icons.Filled.Star, if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) GD.warning else GD.onMedia, "收藏", scale = min(121f / 128, 108f / 123)) { ui.toggleFavorite() }
             BarButton(Icons.Filled.Layers, item?.let { "第${it.number}集" } ?: "选集", GD.onMedia, "选集", onClick = onEpisodes)
         }

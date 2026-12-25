@@ -11,6 +11,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.foundation.layout.height
 import ink.pengfei.lvguo.net.Browse
+import ink.pengfei.lvguo.net.OtherSources
 import ink.pengfei.lvguo.net.Session
 import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.data.RemoteTv
@@ -360,6 +361,8 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var likeCount by mutableStateOf<Long?>(null)
     var commentCount by mutableStateOf<Long?>(null)
     /** 点赞键上的数：官方数 + 自己这一下（同 iOS；点赞只记本机，官方数里没有自己） */
+    /** 西饭 / 河马没有点赞和评论 */
+    val social: Boolean get() = !OtherSources.`is`(holder.current?.seriesId)
     val likeLabel: String get() = likeCount?.let { countText(it + if (liked) 1 else 0) } ?: if (liked) "已点赞" else "点赞"
     val commentLabel: String get() = commentCount?.takeIf { it > 0 }?.let { countText(it) } ?: "评论"
     var hint by mutableStateOf(false)

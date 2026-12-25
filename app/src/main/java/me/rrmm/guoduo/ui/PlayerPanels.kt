@@ -125,8 +125,10 @@ fun WideButton(icon: ImageVector, title: String, modifier: Modifier = Modifier, 
 @Composable
 fun SocialRow(ui: PlayerUi, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        WideButton(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, ui.likeLabel, Modifier.weight(1f), if (ui.liked) GD.accent else GD.text) { ui.toggleLike() }
-        WideButton(Icons.Outlined.Sms, ui.commentLabel, Modifier.weight(1f)) { ui.more = false; ui.comments = true }
+        if (ui.social) {
+            WideButton(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, ui.likeLabel, Modifier.weight(1f), if (ui.liked) GD.accent else GD.text) { ui.toggleLike() }
+            WideButton(Icons.Outlined.Sms, ui.commentLabel, Modifier.weight(1f)) { ui.more = false; ui.comments = true }
+        }
         WideButton(if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, if (ui.favorite) "已收藏" else "收藏", Modifier.weight(1f), if (ui.favorite) GD.warning else GD.text) { ui.toggleFavorite() }
     }
 }
@@ -241,19 +243,21 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 // MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
 
 fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit): List<NavMoreItem> = buildList {
-    add(NavMoreItem("like", if (ui.liked) "已点赞" else "点赞", if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, on = ui.liked, closes = false) { ui.toggleLike() })
-    add(NavMoreItem("comments", "评论", Icons.Outlined.Sms) { ui.comments = true })
+    if (ui.social) {
+        add(NavMoreItem("like", if (ui.liked) "已点赞" else "点赞", if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, on = ui.liked, closes = false) { ui.toggleLike() })
+        add(NavMoreItem("comments", "评论", Icons.Outlined.Sms) { ui.comments = true })
+    }
     add(NavMoreItem("favorite", if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, on = ui.favorite, closes = false) { ui.toggleFavorite() })
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
-    add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
-    add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
     add(NavMoreItem("tv", castTitle, Icons.Filled.Tv, closes = false) { ui.openCast(inMenu = true) })
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd, closes = false) { ui.sub = MoreSub.Quality })
     add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f, closes = false) { ui.sub = MoreSub.Rate })
     add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on, closes = false) { ui.sub = MoreSub.Danmaku })
     add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active, closes = false) { ui.sub = MoreSub.Sleep })
+    add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
+    add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
