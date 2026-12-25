@@ -193,7 +193,7 @@ fun ConsolePane(
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val fits = maxWidth >= 68.dp * 11 + 8.dp * 10
+                            val fits = maxWidth >= 62.dp * 12 + 8.dp * 11
                             Row(
                                 if (fits) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
