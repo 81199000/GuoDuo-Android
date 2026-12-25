@@ -245,3 +245,51 @@ private fun Field(value: String, onChange: (String) -> Unit, hint: String, type:
         ),
     )
 }
+
+/** 「更多」气泡里的「投到电视」：直接点电视就投；要输地址或密码时打开完整页面 */
+@Composable
+fun CastMenu(ui: PlayerUi) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val browser = remember { TvBrowser(context.applicationContext) }
+    val plain = remember { CastBrowser(context.applicationContext, scope) }
+    DisposableEffect(Unit) { browser.start(); plain.start(); onDispose { browser.stop(); plain.stop() } }
+    var busy by remember { mutableStateOf(false) }
+    var note by remember { mutableStateOf<String?>(null) }
+
+    val bound = TvStore.devices
+    if (bound.isNotEmpty()) {
+        MenuHint("绑过的电视")
+        bound.forEach { tv -> MenuTv(tv.name, tv.host) { ui.more = false; ui.castTo(tv) } }
+    }
+    val nearby = browser.found.filter { f -> bound.none { it.id == f.id } }
+    if (nearby.isNotEmpty()) MenuHint("附近的果多 TV")
+    nearby.forEach { tv ->
+        MenuTv(tv.name, tv.host) {
+            if (!busy) {
+                busy = true; note = null
+                scope.launch {
+                    try { val linked = TvLink.connect(tv.host, tv.port, null); ui.more = false; ui.castTo(linked) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: TvError) { if (e.needPassword) { ui.more = false; ui.cast = true } else note = e.message }
+                    catch (e: Throwable) { note = e.message ?: "连接失败" }
+                    finally { busy = false }
+                }
+            }
+        }
+    }
+    MenuHint(when { plain.found.isNotEmpty() -> "其他电视（不用装果多 TV）"; plain.scanning -> "正在找同一 Wi-Fi 下的电视…"; else -> "没找到其他电视，可以手动输入地址" })
+    plain.found.forEach { t -> MenuTv(t.name, "${t.kind} · ${t.host}") { ui.more = false; ui.startCast(context, t) } }
+    note?.let { Text(it, color = GD.accent, fontSize = 12.sp) }
+    MenuTv("手动输入地址", null) { ui.more = false; ui.cast = true }
+}
+
+@Composable
+private fun MenuTv(title: String, detail: String?, onClick: () -> Unit) {
+    Column(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(GD.onMedia.copy(alpha = 0.1f)).clickable(onClick = onClick).padding(horizontal = 12.dp, vertical = 11.dp),
+    ) {
+        Text(title, color = GD.onMedia, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (detail != null) Text(detail, color = GD.onMedia.copy(alpha = 0.6f), fontSize = 11.sp, maxLines = 1)
+    }
+}

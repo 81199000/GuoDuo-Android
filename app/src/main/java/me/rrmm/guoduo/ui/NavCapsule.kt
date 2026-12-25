@@ -38,12 +38,14 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
@@ -592,7 +594,10 @@ object NavMore {
  * 点菜单以外任何地方都收起（整屏透明垫子接点击）。
  */
 @Composable
-fun BoxScope.NavMorePanel(open: Boolean, title: String, items: List<NavMoreItem>, onClose: () -> Unit) {
+fun BoxScope.NavMorePanel(
+    open: Boolean, title: String, items: List<NavMoreItem>,
+    subTitle: String? = null, onBack: () -> Unit = {}, sub: @Composable () -> Unit = {}, onClose: () -> Unit,
+) {
     val left = NavPrefs.left
     // 透明垫子：点菜单外面任何地方 = 收起（只吃这一下，不传给视频）
     if (open) Box(
@@ -604,8 +609,10 @@ fun BoxScope.NavMorePanel(open: Boolean, title: String, items: List<NavMoreItem>
     val bottom = navBottom() + NavMetrics.padding + NavMetrics.itemHeight / 2 - NavMore.TAIL_BOTTOM.dp
     androidx.compose.animation.AnimatedVisibility(
         open,
+        // 顶上让开状态栏：矮屏（横屏）放不下时里面滚
         Modifier.align(if (left) Alignment.BottomStart else Alignment.BottomEnd)
-            .padding(start = if (left) side else 0.dp, end = if (left) 0.dp else side, bottom = bottom.coerceAtLeast(0.dp)),
+            .statusBarsPadding()
+            .padding(start = if (left) side else 0.dp, end = if (left) 0.dp else side, top = 8.dp, bottom = bottom.coerceAtLeast(0.dp)),
         enter = androidx.compose.animation.scaleIn(spring(dampingRatio = 0.55f, stiffness = 420f), 0.1f, TransformOrigin(if (left) 0f else 1f, 1f)) + fadeIn(),
         exit = androidx.compose.animation.scaleOut(androidx.compose.animation.core.tween(160), 0.3f, TransformOrigin(if (left) 0f else 1f, 1f)) + fadeOut(),
     ) {
@@ -620,15 +627,24 @@ fun BoxScope.NavMorePanel(open: Boolean, title: String, items: List<NavMoreItem>
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = GD.onMedia, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
+                if (subTitle != null) Box(
+                    Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onBack).semantics { contentDescription = "返回更多" }, contentAlignment = Alignment.Center,
+                ) { Icon(androidx.compose.material.icons.Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, tint = GD.onMedia, modifier = Modifier.size(18.dp)) }
+                Text(subTitle ?: title, color = GD.onMedia, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
                 Box(Modifier.size(30.dp).clip(CircleShape).clickable(onClick = onClose).semantics { contentDescription = "收起" }, contentAlignment = Alignment.Center) {
                     Icon(androidx.compose.material.icons.Icons.Filled.Close, contentDescription = null, tint = GD.onMedia.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                 }
             }
-            items.chunked(3).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { item -> MoreTile(item, onClose) }
+            // 二级页和格子各用各的滚动位置
+            androidx.compose.runtime.key(subTitle) {
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (subTitle != null) sub()
+                    else items.chunked(3).forEach { row ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            row.forEach { item -> MoreTile(item, onClose) }
+                        }
+                    }
                 }
             }
         }

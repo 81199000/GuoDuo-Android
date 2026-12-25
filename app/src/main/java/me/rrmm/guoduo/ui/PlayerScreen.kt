@@ -27,6 +27,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
@@ -336,7 +337,7 @@ object GestureHint {
     var consoleShown = false
 }
 
-enum class MoreSub { Quality, Rate, Danmaku, Sleep }
+enum class MoreSub { Quality, Rate, Danmaku, Cast, Sleep }
 
 class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 沉浸式藏菜单中 */
@@ -382,10 +383,12 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     }
 
     /** 只绑过一台就直接投；没绑过或者不止一台，打开面板选 */
-    fun openCast() {
-        more = false; sub = null; comments = false; episodes = false
-        if (CastSession.target != null) { stopCast(); return }
+    fun openCast(inMenu: Boolean = false) {
+        comments = false; episodes = false
+        if (CastSession.target != null) { more = false; sub = null; stopCast(); return }   // 投着的时候点它就是停
         val tvs = TvStore.devices
+        if (inMenu && tvs.size != 1) { sub = MoreSub.Cast; return }   // 在气泡里接着选
+        more = false; sub = null
         if (tvs.size == 1) castTo(tvs[0]) else cast = true
     }
 
@@ -777,10 +780,14 @@ fun PlayerPager(
     LaunchedEffect(SleepTimer.fired) { if (SleepTimer.fired != firedAtOpen) ui.flash("定时关闭：已暂停", 3000) }
     LaunchedEffect(ui.hint) { if (ui.hint) { delay(6000); ui.hint = false } }
 
-    BackHandler(ui.comments || ui.episodes || ui.sub != null || ui.cast) {
+    // 收起动画放完再清二级页，不然收的时候会闪一下格子
+    LaunchedEffect(ui.more) { if (!ui.more) { delay(200); ui.sub = null } }
+    LaunchedEffect(tabletop) { ui.more = false; ui.sub = null }
+    BackHandler(ui.more || ui.comments || ui.episodes || ui.sub != null || ui.cast) {
         when {
             ui.cast -> ui.cast = false
             ui.sub != null -> ui.sub = null
+            ui.more -> ui.more = false
             ui.comments -> ui.comments = false
             else -> ui.episodes = false
         }
@@ -868,20 +875,19 @@ fun PlayerPager(
         // 选集（窄屏 / 常规）：从底下弹出来，盖住下面 62%
         if (ui.episodes && item != null && !book) Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.episodes = false })
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).border(0.5.dp, GD.glassStroke, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason, glass = true)
             }
         }
     }
     // 「更多」：胶囊旁边的对话框（同 iOS），盖在剧名/简介等所有图层上面；点外面任何地方收起
     if (item != null && !tabletop && !pip) Box(Modifier.fillMaxSize()) {
-        NavMorePanel(ui.more && chrome, item.title, moreItems(ui, series, onDetail = { detail() }, onEpisodes = episodes)) { ui.more = false }
+        NavMorePanel(ui.more && chrome, item.title, moreItems(ui, series, onDetail = { detail() }, onEpisodes = episodes),
+            subTitle = ui.sub?.title, onBack = { ui.sub = null }, sub = { ui.sub?.let { MenuSub(ui, it) } }) { ui.more = false }
     }
     // 手势说明：第一次进播放页 1.2 秒后弹一次
     GestureGuideHost(eligible = holder.firstFrame && !tabletop && !pip)
     }
-    // 清晰度 / 倍速 / 弹幕：从「更多」点进来，底部弹出对应选项（同 iOS openMoreSheet）
-    if (ui.sub != null && !ui.more && item != null && !tabletop && !pip) MoreSheet(ui, item, onDetail = { ui.sub = null; detail() })
     if (ui.cast && !tabletop && !pip) CastSheet(ui)
 }
 

@@ -213,7 +213,7 @@ fun TvDesktopScreen() {
                 else {
                     if (m.needsUpdate) { ActionRow("更新到 ${m.latest}") { m.install(context) }; Divider() }
                     if (!st.takenOver) { ActionRow("设为默认桌面") { askTakeOver = true }; Divider() }
-                    ActionRow("添加壁纸") { nav.tvWallpaper() }; Divider()
+                    ActionRow("添加壁纸") { nav.tvWallpaper(tv.host) }; Divider()
                     ActionRow(if (st.takenOver) "恢复原来的桌面" else "恢复设置 / 卸载 Aerial") { askRestore = true }; Divider()
                 }
                 ActionRow("换一台电视", GD.text) { m.close(); recent = AdbRecent.load(); scanner.start() }

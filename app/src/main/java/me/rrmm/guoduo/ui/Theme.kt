@@ -55,6 +55,8 @@ object GD {
     /** 画面上的玻璃按钮（右侧栏、返回键） */
     val glass = Color(0x70202024)
     val glassStroke = Color(0x24FFFFFF)
+    /** 盖在画面上的大面板（选集）：比 glass 实得多，底下的字幕、剧名不能透上来跟集数打架 */
+    val panelGlass = Color(0xF217171A)
     /** 主菜单胶囊：垫在页面内容上（不是视频上），比 glass 实一些，海报从底下过时图标还看得清 */
     val tabGlass = Color(0xD12E2E33)
     val tabSelected = Color(0x8C000000)

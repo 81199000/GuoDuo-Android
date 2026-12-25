@@ -85,6 +85,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -154,7 +155,7 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
                     ui.holder.definitions.forEach { d -> Option(d.uppercase(), ui.quality == d || (ui.quality != "auto" && ui.quality !in ui.holder.definitions && ui.holder.definition == d)) { ui.pickQuality(d) } }
                 }
                 MoreSub.Rate -> RATES.forEach { r -> Option(rateText(r), ui.holder.rate == r) { ui.pickRate(r) } }
-                MoreSub.Danmaku, MoreSub.Sleep -> Unit
+                MoreSub.Danmaku, MoreSub.Sleep, MoreSub.Cast -> Unit
             }
         }
     }
@@ -240,81 +241,103 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 // MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
 
 fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit): List<NavMoreItem> = buildList {
+    add(NavMoreItem("like", if (ui.liked) "已点赞" else "点赞", if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, on = ui.liked, closes = false) { ui.toggleLike() })
+    add(NavMoreItem("comments", "评论", Icons.Outlined.Sms) { ui.comments = true })
+    add(NavMoreItem("favorite", if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, on = ui.favorite, closes = false) { ui.toggleFavorite() })
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
     add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
     add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
-    add(NavMoreItem("tv", castTitle, Icons.Filled.Tv) { ui.openCast() })
-    add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd) { ui.sub = MoreSub.Quality })
-    add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f) { ui.sub = MoreSub.Rate })
-    add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on) { ui.sub = MoreSub.Danmaku })
-    add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active) { ui.sub = MoreSub.Sleep })
+    add(NavMoreItem("tv", castTitle, Icons.Filled.Tv, closes = false) { ui.openCast(inMenu = true) })
+    add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd, closes = false) { ui.sub = MoreSub.Quality })
+    add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f, closes = false) { ui.sub = MoreSub.Rate })
+    add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on, closes = false) { ui.sub = MoreSub.Danmaku })
+    add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active, closes = false) { ui.sub = MoreSub.Sleep })
     if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
     @Suppress("UNUSED_EXPRESSION") onDetail
 }
 
-// MARK: 「更多」面板
+// MARK: 「更多」气泡里的二级页（气泡不关，换内容；气泡一直是深色，字色固定用 onMedia）
+
+val MoreSub.title: String get() = when (this) {
+    MoreSub.Quality -> "清晰度"; MoreSub.Rate -> "倍速"; MoreSub.Danmaku -> "弹幕"; MoreSub.Cast -> "投到电视"; MoreSub.Sleep -> "定时关闭"
+}
 
 @Composable
-private fun MoreItem(icon: ImageVector, title: String, on: Boolean = false, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Column(modifier.clickable(onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Box(Modifier.size(52.dp).tile(on, 14.dp), contentAlignment = Alignment.Center) {
-            Icon(icon, contentDescription = null, tint = if (on) GD.tileOnText else GD.text, modifier = Modifier.size(24.dp))
+fun MenuSub(ui: PlayerUi, sub: MoreSub) {
+    when (sub) {
+        MoreSub.Quality -> {
+            val defs = ui.holder.definitions
+            // 选的那档这一集没有时，实际播的那档也标出来
+            val picked = if (ui.quality == "auto") 0 else 1 + (defs.indexOf(ui.quality).takeIf { it >= 0 } ?: defs.indexOf(ui.holder.definition).takeIf { it >= 0 } ?: -2)
+            if (ui.holder.definition.isNotEmpty()) MenuHint("当前 ${ui.holder.definition.uppercase()}")
+            MenuPills(listOf("自动") + defs.map { it.uppercase() }, picked) { i -> ui.pickQuality(if (i == 0) "auto" else defs[i - 1]) }
         }
-        Text(title, color = GD.text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        MoreSub.Rate -> MenuPills(RATES.map { rateText(it) }, RATES.indexOf(ui.holder.rate)) { ui.pickRate(RATES[it]) }
+        MoreSub.Danmaku -> MenuDanmaku()
+        MoreSub.Cast -> CastMenu(ui)
+        MoreSub.Sleep -> MenuSleep()
     }
 }
 
-/**
- * 「更多」：第一行 点赞 / 评论 / 收藏，下面功能格 看全集 / 清晰度 / 倍速 / 弹幕 / 铺满 / 沉浸式 / 画中画；
- * 清晰度、倍速、弹幕点了在格子下方展开选项块，不整排平铺。
- */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = { ui.more = false; ui.sub = null },
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = GD.panel, scrimColor = Color.Transparent,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("${item.title} · 第 ${item.number} 集", color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            SocialRow(ui)
-            // 功能格按宽度分列（每格 ≥70，4 到 7 列），放不下换行，同 iOS
-            BoxWithConstraints(Modifier.fillMaxWidth()) {
-                val cols = (maxWidth / 70.dp).toInt().coerceIn(4, 7)
-                val cells = buildList<@Composable (Modifier) -> Unit> {
-                    add { m -> MoreItem(Icons.Filled.FormatListNumbered, "看全集", modifier = m, onClick = onDetail) }
-                    add { m -> MoreItem(Icons.Filled.Hd, qualityLabel(ui), on = ui.sub == MoreSub.Quality, modifier = m) { ui.sub = if (ui.sub == MoreSub.Quality) null else MoreSub.Quality } }
-                    add { m -> MoreItem(Icons.Filled.Speed, rateLabel(ui), on = ui.sub == MoreSub.Rate, modifier = m) { ui.sub = if (ui.sub == MoreSub.Rate) null else MoreSub.Rate } }
-                    add { m -> MoreItem(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", on = ui.sub == MoreSub.Danmaku, modifier = m) { ui.sub = if (ui.sub == MoreSub.Danmaku) null else MoreSub.Danmaku } }
-                    add { m -> MoreItem(Icons.Filled.Timer, SleepTimer.title, on = ui.sub == MoreSub.Sleep || SleepTimer.active, modifier = m) { ui.sub = if (ui.sub == MoreSub.Sleep) null else MoreSub.Sleep } }
-                    add { m -> MoreItem(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", modifier = m) { ui.fill(!ui.fill) } }
-                    add { m -> MoreItem(Icons.Filled.Fullscreen, "沉浸式", on = Immersive.on, modifier = m) { ui.sub = null; ui.toggleImmersive() } }
-                    add { m -> MoreItem(Icons.Filled.CropPortrait, if (ui.minimal) "退出极简" else "极简模式", on = ui.minimal, modifier = m) { ui.sub = null; ui.toggleMinimal() } }
-                    add { m -> MoreItem(Icons.Filled.DoNotTouch, "防误触", on = TapGuard.on, modifier = m) { ui.sub = null; ui.toggleTapGuard() } }
-                    add { m -> MoreItem(Icons.Filled.Tv, castTitle, modifier = m) { ui.openCast() } }
-                    add { m -> MoreItem(Icons.Filled.ScreenRotation, if (ui.landscape) "竖屏" else "横屏", on = ui.landscape, modifier = m) { ui.more = false; ui.landscape(!ui.landscape) } }
-                    if (ui.pipSupported) add { m -> MoreItem(Icons.Filled.PictureInPictureAlt, "画中画", modifier = m) { ui.enterPip() } }
-                    // 同 iOS：下胶囊靠左 / 靠右一键换
-                    add { m -> MoreItem(Icons.Filled.SwapHoriz, if (NavPrefs.left) "菜单靠右" else "菜单靠左", modifier = m) { NavPrefs.left = !NavPrefs.left } }
+fun MenuHint(text: String) = Text(text, color = GD.onMedia.copy(alpha = 0.6f), fontSize = 12.sp, lineHeight = 17.sp)
+
+/** 4 档以内排一行，再多每行 3 个 */
+@Composable
+private fun MenuPills(options: List<String>, selected: Int, enabled: Boolean = true, onPick: (Int) -> Unit) {
+    val cols = if (options.size <= 4) options.size.coerceAtLeast(1) else 3
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        options.indices.chunked(cols).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { i ->
+                    val on = i == selected
+                    Box(
+                        Modifier.weight(1f).height(36.dp).clip(RoundedCornerShape(10.dp)).background(GD.onMedia.copy(alpha = if (on) 0.92f else 0.1f))
+                            .clickable(enabled = enabled) { onPick(i) }.semantics { this.selected = on },
+                        contentAlignment = Alignment.Center,
+                    ) { Text(options[i], color = if (on) GD.navBlack else GD.onMedia, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false) }
                 }
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    cells.chunked(cols).forEach { row ->
-                        Row(Modifier.fillMaxWidth()) {
-                            row.forEach { it(Modifier.weight(1f)) }
-                            repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
-                        }
-                    }
-                }
+                repeat(cols - row.size) { Spacer(Modifier.weight(1f)) }
             }
-            val sub = ui.sub
-            AnimatedVisibility(sub != null) { if (sub != null) SubPanel(ui, sub) }
         }
+    }
+}
+
+/** 定时关闭：不定时 / 几分钟后 / 看完几集 */
+@Composable
+private fun MenuSleep() {
+    val mode = SleepTimer.mode
+    MenuPills(listOf("不定时"), if (SleepTimer.active) -1 else 0) { SleepTimer.set(SleepTimer.Mode.Off) }
+    MenuHint("分钟后")
+    MenuPills(SleepTimer.MINUTES.map { "$it 分" }, SleepTimer.MINUTES.indexOf((mode as? SleepTimer.Mode.Minutes)?.value)) { SleepTimer.set(SleepTimer.Mode.Minutes(SleepTimer.MINUTES[it])) }
+    MenuHint("看完")
+    MenuPills(SleepTimer.EPISODES.map { SleepTimer.episodeTitle(it) }, SleepTimer.EPISODES.indexOf((mode as? SleepTimer.Mode.Episodes)?.value)) { SleepTimer.set(SleepTimer.Mode.Episodes(SleepTimer.EPISODES[it])) }
+}
+
+@Composable
+private fun MenuDanmaku() {
+    val on = DanmakuPrefs.on
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("显示弹幕", color = GD.onMedia, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+        Switch(
+            checked = on, onCheckedChange = { DanmakuPrefs.on = it },
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = GD.onMedia, checkedTrackColor = GD.toggleOn, checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = GD.onMedia, uncheckedTrackColor = GD.onMedia.copy(alpha = 0.2f), uncheckedBorderColor = Color.Transparent,
+            ),
+            modifier = Modifier.semantics { contentDescription = if (on) "弹幕开关 开" else "弹幕开关 关" },
+        )
+    }
+    Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        MenuHint("密度"); MenuPills(DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on) { DanmakuPrefs.density = it }
+        MenuHint("透明度"); MenuPills(DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
+        MenuHint("字号"); MenuPills(DanmakuPrefs.FONTS, DanmakuPrefs.font, on) { DanmakuPrefs.font = it }
+        MenuHint("显示行数"); MenuPills(DanmakuPrefs.LINES, DanmakuPrefs.lines, on) { DanmakuPrefs.lines = it }
+        MenuHint("显示位置"); MenuPills(DanmakuPrefs.PLACES, DanmakuPrefs.place, on) { DanmakuPrefs.place = it }
     }
 }
 
@@ -325,19 +348,25 @@ fun MoreSheet(ui: PlayerUi, item: PlayItem, onDetail: () -> Unit) {
 fun EpisodePane(
     item: PlayItem, series: Boolean, items: List<PlayItem>, onClose: (() -> Unit)?, onPick: (Int) -> Unit,
     seasons: List<ink.pengfei.lvguo.net.Repo.Season> = emptyList(), onSeason: (ink.pengfei.lvguo.net.Repo.Season) -> Unit = {},
+    glass: Boolean = false,
 ) {
+    // glass：盖在画面上，跟「更多」气泡同款深色半透明，字色固定用浅色
+    val ink = if (glass) GD.onMedia else GD.text
+    val ink2 = if (glass) GD.onMedia.copy(alpha = 0.7f) else GD.text2
+    val ink3 = if (glass) GD.onMedia.copy(alpha = 0.4f) else GD.text3
+    val tile = if (glass) GD.onMedia.copy(alpha = 0.12f) else GD.surfaceHigh
     val total = if (series) items.size else item.total
     val state = rememberLazyGridState()
     LaunchedEffect(item.key) { if (item.index in 0 until total) state.scrollToItem(item.index) }
     Column(
-        Modifier.fillMaxSize().background(GD.surface)
+        Modifier.fillMaxSize().background(if (glass) GD.panelGlass else GD.surface)
             .then(if (onClose == null) Modifier.statusBarsPadding() else Modifier.twoFingerSwipeClose(rightOnly = true, onClose = onClose))
             .navigationBarsPadding(),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = if (onClose != null) 4.dp else 18.dp, top = if (onClose != null) 6.dp else 20.dp, bottom = if (onClose != null) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(item.title, color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("共 $total 集", color = GD.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
-            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起选集", tint = GD.text2) }
+            Text(item.title, color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("共 $total 集", color = ink2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起选集", tint = ink2) }
         }
         // 多季剧：直接在这里换季，不用退回详情
         if (series && seasons.size > 1) androidx.compose.foundation.lazy.LazyRow(
@@ -350,9 +379,9 @@ fun EpisodePane(
                 val pending = s.episodes == 0 && !on
                 Text(
                     if (pending) "第${s.number}季 待上线" else "第${s.number}季",
-                    color = when { on -> GD.onMedia; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                    color = when { on -> GD.onMedia; pending -> ink3; else -> ink2 }, fontSize = 14.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else tile)
                         .clickable(enabled = !on && !pending) { onSeason(s) }.padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
@@ -367,9 +396,9 @@ fun EpisodePane(
                 val number = if (series) items[i].number else i + 1
                 val on = i == item.index
                 Box(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else GD.surfaceHigh).clickable { onPick(i) },
+                    Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else tile).clickable { onPick(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text("$number", color = if (on) GD.onMedia else GD.text, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
+                ) { Text("$number", color = if (on) GD.onMedia else ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }
         }
     }

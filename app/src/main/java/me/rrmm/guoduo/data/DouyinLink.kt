@@ -16,7 +16,8 @@ import java.net.URI
 
 /** 抖音分享链接 → 无水印视频 / 图片（照 iOS HGDouyinLink）。手机直接读抖音的公开分享页，不登录、不经过我们的服务器 */
 object DouyinLink {
-    class Work(val title: String, val video: String?, val images: List<String>, val cover: String = "", val w: Int = 0, val h: Int = 0)
+    /** author、avatar：原作者昵称、头像；抖音没给就是空 */
+    class Work(val title: String, val video: String?, val images: List<String>, val cover: String = "", val w: Int = 0, val h: Int = 0, val author: String = "", val avatar: String = "")
     sealed interface Target {
         data class Id(val id: String) : Target
         data class Short(val url: String) : Target
@@ -78,14 +79,17 @@ object DouyinLink {
             l.firstOrNull { "aweme-images" in it && ".jpeg" in it } ?: l.firstOrNull { "aweme-images" in it } ?: l.firstOrNull()
         }
         val clip = item.optJSONObject("video")
+        val who = item.optJSONObject("author")
+        val author = who?.text("nickname").orEmpty().trim()
+        val avatar = who?.optJSONObject("avatar_thumb")?.strings("url_list").orEmpty().firstOrNull { it.startsWith("https://") }.orEmpty()
         val cover = clip?.optJSONObject("cover")?.strings("url_list").orEmpty().firstOrNull { it.startsWith("https://") }.orEmpty()
         if (images.isNotEmpty()) {
             val p = item.optJSONArray("images")?.optJSONObject(0)
-            return Work(title, null, images, cover.ifEmpty { images.first() }, p?.optInt("width") ?: 0, p?.optInt("height") ?: 0)
+            return Work(title, null, images, cover.ifEmpty { images.first() }, p?.optInt("width") ?: 0, p?.optInt("height") ?: 0, author, avatar)
         }
         val uri = item.optJSONObject("video")?.optJSONObject("play_addr")?.text("uri").orEmpty()
         if (!uri.matches(Regex("[A-Za-z0-9_-]+"))) throw changed()
-        return Work(title, "https://aweme.snssdk.com/aweme/v1/play/?video_id=$uri&ratio=1080p&line=0", emptyList(), cover, clip?.optInt("width") ?: 0, clip?.optInt("height") ?: 0)
+        return Work(title, "https://aweme.snssdk.com/aweme/v1/play/?video_id=$uri&ratio=1080p&line=0", emptyList(), cover, clip?.optInt("width") ?: 0, clip?.optInt("height") ?: 0, author, avatar)
     }
 
     fun download(url: String, out: File, alive: () -> Unit, progress: (Float) -> Unit) {
@@ -96,7 +100,7 @@ object DouyinLink {
 
 /** 广场里只存了链接的作品：标题和封面由本机找抖音取，取到的记在缓存目录里（同 iOS HGDouyinCovers） */
 object DouyinCovers {
-    data class Meta(val title: String, val cover: String)
+    data class Meta(val title: String, val cover: String, val author: String)
 
     private val file by lazy { File(App.ctx().cacheDir, "plaza-covers.json") }
     private val known = HashMap<String, Meta>()
@@ -121,7 +125,7 @@ object DouyinCovers {
     private suspend fun fetch(link: String): Meta? {
         repeat(2) { n ->
             if (n > 0) delay(1000)
-            try { return DouyinLink.work(link).let { Meta(it.title, it.cover) } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+            try { return DouyinLink.work(link).let { Meta(it.title, it.cover, it.author) } } catch (e: CancellationException) { throw e } catch (_: Exception) { }
         }
         return null
     }
@@ -129,12 +133,13 @@ object DouyinCovers {
     private fun load() {
         if (loaded) return
         loaded = true
-        try { val j = JSONObject(file.readText()); for (k in j.keys()) j.getJSONObject(k).let { known[k] = Meta(it.text("title"), it.text("cover")) } } catch (_: Exception) { }
+        // 老版本存的没有作者，跳过，用到时重新取
+        try { val j = JSONObject(file.readText()); for (k in j.keys()) j.getJSONObject(k).let { if (it.has("author")) known[k] = Meta(it.text("title"), it.text("cover"), it.text("author")) } } catch (_: Exception) { }
     }
 
     private fun save() {
         val j = JSONObject()
-        for ((k, v) in known) j.put(k, JSONObject().put("title", v.title).put("cover", v.cover))
+        for ((k, v) in known) j.put(k, JSONObject().put("title", v.title).put("cover", v.cover).put("author", v.author))
         try { file.writeText(j.toString()) } catch (_: IOException) { }
     }
 }

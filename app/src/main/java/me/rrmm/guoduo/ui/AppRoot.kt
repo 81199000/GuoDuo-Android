@@ -73,7 +73,8 @@ sealed interface Route {
     data object About : Route
     data object TvInstall : Route
     data object TvDesktop : Route
-    data object TvWallpaper : Route
+    /** [host]：从哪台电视的页面来的 */
+    data class TvWallpaper(val host: String? = null) : Route
     data object TvPlaza : Route
     data class TvPlazaItem(val item: me.rrmm.guoduo.data.PlazaItem) : Route
     data object TvPlazaUpload : Route
@@ -127,7 +128,7 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun tvInstall() { if (stack.lastOrNull() != Route.TvInstall) stack.add(Route.TvInstall) }
     private fun once(r: Route) { if (stack.lastOrNull() != r) stack.add(r) }
     fun tvDesktop() = once(Route.TvDesktop)
-    fun tvWallpaper() = once(Route.TvWallpaper)
+    fun tvWallpaper(host: String? = null) = once(Route.TvWallpaper(host))
     fun tvPlaza() = once(Route.TvPlaza)
     fun plazaItem(i: me.rrmm.guoduo.data.PlazaItem) = once(Route.TvPlazaItem(i))
     fun plazaUpload() = once(Route.TvPlazaUpload)
@@ -221,7 +222,7 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         Route.About -> AboutScreen()
                         Route.TvInstall -> TvInstallScreen()
                         Route.TvDesktop -> TvDesktopScreen()
-                        Route.TvWallpaper -> TvWallpaperScreen()
+                        is Route.TvWallpaper -> TvWallpaperScreen(top.host)
                         Route.TvPlaza -> TvPlazaScreen()
                         is Route.TvPlazaItem -> TvPlazaItemScreen(top.item)
                         Route.TvPlazaUpload -> TvPlazaUploadScreen()
