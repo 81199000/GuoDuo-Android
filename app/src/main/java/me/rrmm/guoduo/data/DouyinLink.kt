@@ -46,8 +46,9 @@ object DouyinLink {
         return u.rawQuery.orEmpty().split("&").map { it.split("=", limit = 2) }.firstOrNull { it.size == 2 && it[0] in listOf("modal_id", "aweme_id") && ID.matches(it[1]) }?.get(1)
     }
 
-    fun work(text: String): Work {
-        val id = when (val t = target(text)) {
+    /** 从口令或链接里认出作品编号；短链要先跳转一次 */
+    fun id(text: String): String =
+        when (val t = target(text)) {
             null -> throw TvFailure("剪贴板里没有抖音作品链接，先在抖音或抖多里点「复制链接」")
             is Target.Id -> t.id
             is Target.Short -> {
@@ -56,6 +57,9 @@ object DouyinLink {
                 found ?: throw TvFailure("这个链接不是视频或图文作品，可能是主页或直播")
             }
         }
+
+    fun work(text: String): Work {
+        val id = id(text)
         return parse(net { Http.text("https://www.iesdouyin.com/share/video/$id/", UA) })
     }
 

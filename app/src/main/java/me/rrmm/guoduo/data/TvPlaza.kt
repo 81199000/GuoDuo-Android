@@ -111,9 +111,14 @@ object Plaza {
     fun like(i: PlazaItem): PlazaItem = call("like/${i.id}", "POST").let { i.copy(liked = it.optBoolean("liked"), likes = it.optInt("likes")) }
     fun countDownload(i: PlazaItem): PlazaItem = try { i.copy(downloads = call("download/${i.id}", "POST").optInt("downloads", i.downloads)) } catch (_: IOException) { i }
 
-    /** 分享抖音链接：免审，直接公开。second = 广场里已经有这个作品 */
-    fun share(text: String, video: Boolean, author: PlazaAuthor?): Pair<PlazaItem, Boolean> {
-        val o = JSONObject().put("text", text.take(2000)).put("kind", if (video) "video" else "photo")
+    /**
+     * 分享抖音链接：作者开放下载的才能分享，免审，直接公开。second = 广场里已经有这个作品。
+     * 只发查过的那个编号；allow_download 告诉服务器这一版查过了，不带的旧版会被拒
+     */
+    suspend fun share(text: String, video: Boolean, author: PlazaAuthor?): Pair<PlazaItem, Boolean> {
+        val work = DouyinLink.id(text)
+        DouyinPermit.require(work)
+        val o = JSONObject().put("text", "https://www.douyin.com/video/$work").put("kind", if (video) "video" else "photo").put("allow_download", "1")
         if (author != null) {
             o.put("author", author.name).put("author_from", "hongguo")
             author.avatar()?.let { o.put("avatar", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
