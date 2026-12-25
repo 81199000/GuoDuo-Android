@@ -20,8 +20,8 @@ android {
         minSdk = 26
         targetSdk = 35
         // -Pgd.versionCode=N 只给验更新流程用：出一个版本号更低的包，装上后看它能不能自己更新上来
-        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 13
-        versionName = "2.1.0"
+        versionCode = (findProperty("gd.versionCode") as String?)?.toInt() ?: 14
+        versionName = "2.2.0"
         // -Pgd.plazaBase=http://… 只给本机测试壁纸广场后台用
         buildConfigField("String", "PLAZA_BASE", "\"${findProperty("gd.plazaBase") ?: "https://oneduo.app"}\"")
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
