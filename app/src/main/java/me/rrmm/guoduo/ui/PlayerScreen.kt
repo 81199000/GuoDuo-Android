@@ -348,7 +348,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var comments by mutableStateOf(false)
     var episodes by mutableStateOf(false)
     var fill by mutableStateOf(App.prefs().getBoolean("fill_width", true)); private set
-    var quality by mutableStateOf(App.prefs().getString("quality", "720p") ?: "720p"); private set
+    var quality by mutableStateOf(me.rrmm.guoduo.data.Quality.current); private set
     /** 极简模式（同 iOS hg.minimal）：剧名 / 集数 / 简介平时不显示，暂停时才出来；底排和胶囊不变 */
     var minimal by mutableStateOf(App.prefs().getBoolean("minimal", false)); private set
     var toast by mutableStateOf<String?>(null); private set
@@ -536,7 +536,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     fun pickQuality(value: String) {
         if (value == quality) return
         quality = value
-        App.prefs().edit().putString("quality", value).apply()
+        me.rrmm.guoduo.data.Quality.set(value)
         holder.reload()
         flash(if (value == "auto") "清晰度：自动" else "清晰度：$value")
     }

@@ -23,10 +23,14 @@ public final class PlaybackCompatibility {
 
     private static String profile(){return Build.FINGERPRINT+":media3-1.5.1-v23-hevc-hw-sw-fallback";}
     public static void initialize(){
-        // 默认清晰度 1080P：片源通常全档 HEVC，解码阶梯会在真解不动时自动降级。
-        // 旧版本曾把所有设备一次性强制成 720P（720p-default-v1，并非用户选择），这里纠正一次。
-        if(!"1080p-default-v2".equals(App.prefs().getString("quality_default_profile","")))
-            App.prefs().edit().putString("quality","1080p").putString("quality_default_profile","1080p-default-v2").apply();
+        // 默认清晰度「自动」（同 iOS）：不写值就是自动。旧版本会替所有人写成 1080P，分不出是不是用户选的，
+        // 升级时把 1080P 转成自动一次；用户选过的其他档位不动，之后再选 1080P 也照旧。
+        String qualityProfile=App.prefs().getString("quality_default_profile","");
+        if(!"auto-default-v3".equals(qualityProfile)){
+            android.content.SharedPreferences.Editor edit=App.prefs().edit().putString("quality_default_profile","auto-default-v3");
+            if(!"1080p-default-v2".equals(qualityProfile)||"1080p".equals(App.prefs().getString("quality","")))edit.remove("quality");
+            edit.apply();
+        }
         String current=profile();
         if(current.equals(App.prefs().getString("decode_profile",""))){
             // 老版本升级上来：只补上解码阶梯的起点，不动用户选过的清晰度。

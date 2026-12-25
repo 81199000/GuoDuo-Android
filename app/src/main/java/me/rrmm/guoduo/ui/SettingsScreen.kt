@@ -240,7 +240,7 @@ fun SettingsScreen() {
 private fun PlaybackSettings() {
     val nav = LocalNav.current
     val prefs = remember { App.prefs() }
-    var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
+    var quality by remember { mutableStateOf(me.rrmm.guoduo.data.Quality.current) }
     var qualityMenu by remember { mutableStateOf(false) }
     var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
     var defaultRate by remember { mutableStateOf(prefs.getFloat(DEFAULT_RATE_KEY, 1f)) }
@@ -250,7 +250,7 @@ private fun PlaybackSettings() {
     val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var ringPicker by remember { mutableStateOf(false) }
     Group("播放") {
-        SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
+        SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "自动按网速选；设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
             Box {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(qualities.firstOrNull { it.first == quality }?.second ?: quality.uppercase(), color = GD.text2, fontSize = 15.sp)
@@ -260,7 +260,7 @@ private fun PlaybackSettings() {
                     qualities.forEach { (id, name) ->
                         DropdownMenuItem(
                             text = { Text(name, color = if (id == quality) GD.accent else GD.text) },
-                            onClick = { quality = id; prefs.edit().putString("quality", id).apply(); qualityMenu = false },
+                            onClick = { quality = id; me.rrmm.guoduo.data.Quality.set(id); qualityMenu = false },
                         )
                     }
                 }

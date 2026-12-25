@@ -94,7 +94,7 @@ object MediaCache {
     /** 播放器和预加载共用：先读缓存，没有再走网络，边播边写进缓存 */
     fun factory(context: Context): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(cache(context.applicationContext))
-        .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context.applicationContext, http()))
+        .setUpstreamDataSourceFactory(DefaultDataSource.Factory(context.applicationContext, me.rrmm.guoduo.data.NetMeter.wrap(http())))
         .setCacheKeyFactory { spec -> key(spec.uri) }
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 

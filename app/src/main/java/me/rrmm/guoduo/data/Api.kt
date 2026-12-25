@@ -184,8 +184,7 @@ object Api {
             return@io try { WebFallback.source(vid) } catch (f: Exception) { e.addSuppressed(f); throw e }
         }
         val usable = VideoDecoderSupport.compatible(gears).ifEmpty { gears }
-        // "auto" = 这台机器能播的最高一档
-        val prefer = App.prefs().getString("quality", "720p").takeIf { it != "auto" } ?: ""
+        val prefer = Quality.current.let { if (it == Quality.AUTO) Quality.auto(vid, usable, PlaybackCompatibility.maxShortSide()) else it }
         val gear = Repo.pickGear(usable, prefer, PlaybackCompatibility.maxShortSide())
             ?: throw IOException("没有这台设备能播的清晰度")
         val url = gear.mainUrl?.takeIf { it.isNotEmpty() } ?: throw IOException("播放地址为空")
