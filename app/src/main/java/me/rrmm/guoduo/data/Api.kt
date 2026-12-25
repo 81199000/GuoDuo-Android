@@ -166,7 +166,8 @@ object Api {
     suspend fun sourceSearch(source: String, query: String, page: Int): OtherSources.Page =
         withContext(Dispatchers.IO) { OtherSources.search(source, query, page) }
 
-    suspend fun source(item: PlayItem): PlaySource = io {
+    /** [web]：主路的地址放不出来，直接换官网备用片源 */
+    suspend fun source(item: PlayItem, web: Boolean = false): PlaySource = io {
         // 离线下好的集直接播本机文件（不走网络）
         Offline.localFile(item.vid ?: Offline.entry(item.seriesId)?.episodes?.getOrNull(item.index)?.vid)?.let { f ->
             return@io PlaySource(android.net.Uri.fromFile(f).toString(), item.vid ?: Offline.entry(item.seriesId)!!.episodes[item.index].vid, "离线", listOf("离线"))
@@ -174,8 +175,14 @@ object Api {
         val vid = item.vid?.takeIf { it.isNotEmpty() }
             ?: Repo.detail(item.seriesId).episodes.getOrNull(item.index)?.vid?.takeIf { it.isNotEmpty() }
             ?: throw IOException("这一集没有可播放的地址")
-        val gears = Repo.play(vid, Repo.DEVICE_LEVEL_H265)
-        if (gears.isEmpty()) throw IOException("没有拿到播放地址")
+        if (web) return@io WebFallback.source(vid)
+        val gears = try {
+            Repo.play(vid, Repo.DEVICE_LEVEL_H265).ifEmpty { throw IOException("没有拿到播放地址") }
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException || e is InterruptedException || OtherSources.`is`(vid)) throw e
+            android.util.Log.i("GuoDuo", "主路取源失败，换官网备用：${e.message}")
+            return@io try { WebFallback.source(vid) } catch (f: Exception) { e.addSuppressed(f); throw e }
+        }
         val usable = VideoDecoderSupport.compatible(gears).ifEmpty { gears }
         // "auto" = 这台机器能播的最高一档
         val prefer = App.prefs().getString("quality", "720p").takeIf { it != "auto" } ?: ""

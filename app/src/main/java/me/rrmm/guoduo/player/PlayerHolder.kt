@@ -12,6 +12,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import ink.pengfei.lvguo.App
+import ink.pengfei.lvguo.net.OtherSources
 import ink.pengfei.lvguo.net.Repo
 import ink.pengfei.lvguo.store.Store
 import kotlinx.coroutines.CancellationException
@@ -82,6 +83,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     private var playStartedAt = 0L
     /** 这一集已经自动重试过一次了（再出错就交给用户点「重试」） */
     private var autoRetried: PlayItem? = null
+    /** 自动重试也不行，已经换过官网备用片源的那一集 */
+    private var webTried: PlayItem? = null
     private var warm = false
     private var preloadJob: Job? = null
     private var preloadKey: String? = null
@@ -126,6 +129,13 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
                 autoRetried = item
                 android.util.Log.i("GuoDuo", "播放出错 ${e.errorCodeName}，自动换地址重试 第${item.number}集 清缓存=$badData")
                 retry(dropCache = badData)
+                return
+            }
+            if (item != null && webTried !== item && (badData || e.errorCode in AUTO_RETRY_CODES)
+                && source?.url?.startsWith("file:") != true && !OtherSources.`is`(item.seriesId)) {
+                webTried = item
+                android.util.Log.i("GuoDuo", "重试后仍放不出来，换官网备用片源 第${item.number}集")
+                play(item, positionMs, dropCache = badData, web = true)
                 return
             }
             buffering = false
@@ -196,7 +206,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         scope.launch { delay(HELD_DROP_MS); if (held === h) held = null }
     }
 
-    private fun play(item: PlayItem, startMs: Long, dropCache: Boolean) {
+    private fun play(item: PlayItem, startMs: Long, dropCache: Boolean, web: Boolean = false) {
         if (released) return
         relayed?.let { h ->
             relayed = null
@@ -218,7 +228,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         positionMs = startMs; durationMs = 0L; definition = ""
         loadJob = scope.launch {
             try {
-                val source = Api.source(item)
+                val source = Api.source(item, web)
                 this@PlayerHolder.source = source
                 if (dropCache) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { MediaCache.drop(appContext, source.url) }
                 MediaCache.markPlaying(source.url)
