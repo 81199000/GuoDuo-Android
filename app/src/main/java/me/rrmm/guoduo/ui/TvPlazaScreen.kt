@@ -72,7 +72,7 @@ import me.rrmm.guoduo.data.PlazaList
 import me.rrmm.guoduo.data.TvWallpaper
 import kotlin.math.roundToInt
 
-/** 设置 →「壁纸广场」（同 iOS HGTVPlazaView）：看大家上传的电视壁纸，点一下传到电视。自己上传的审核通过后公开；分享抖音链接不用审核 */
+/** 设置 →「壁纸广场」（同 iOS HGTVPlazaView）：看大家分享的壁纸，能存到手机，也能传到电视。自己上传的审核通过后公开；分享抖音链接不用审核 */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TvPlazaScreen() {
@@ -81,7 +81,7 @@ fun TvPlazaScreen() {
     val l = PlazaList
     var pulling by remember { mutableStateOf(false) }
     var adding by remember { mutableStateOf(false) }
-    LaunchedEffect(l.sort, l.kind) { l.show() }
+    LaunchedEffect(l.sort, l.kind, l.shape) { l.show() }
     Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
         PageBar("壁纸广场") {
             IconButton(onClick = { nav.plazaMine() }) { Icon(Icons.Filled.PhotoLibrary, contentDescription = "我上传的", tint = GD.text) }
@@ -103,9 +103,10 @@ fun TvPlazaScreen() {
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Segments(listOf("new" to "最新", "downloads" to "最多使用", "likes" to "最多赞"), l.sort) { l.sort = it }
                         Segments(listOf("" to "全部", "photo" to "图片", "video" to "视频", "douyin" to "抖音"), l.kind) { l.kind = it }
+                        Segments(listOf("" to "横竖都看", "wide" to "横屏", "tall" to "竖屏"), l.shape) { l.shape = it }
                     }
                 }
-                items(l.items, key = { it.id }) { Cell(it) { nav.plazaItem(it) } }
+                items(l.items, key = { it.id }) { Cell(it, l.shape == "tall") { nav.plazaItem(it) } }
                 item(span = { GridItemSpan(maxLineSpan) }) {
                     Column(Modifier.fillMaxWidth().padding(vertical = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                         val e = l.error
@@ -115,7 +116,7 @@ fun TvPlazaScreen() {
                                 Text(e, color = GD.accent, fontSize = 14.sp, textAlign = TextAlign.Center)
                                 TextButton(onClick = { scope.launch { l.load(l.items.isEmpty()) } }) { Text("重试", color = GD.accent) }
                             }
-                            l.items.isEmpty() -> Text("还没有壁纸，来传第一张吧", color = GD.text2, fontSize = 14.sp)
+                            l.items.isEmpty() -> Text(if (l.kind.isEmpty() && l.shape.isEmpty()) "还没有壁纸，来传第一张吧" else "这个分类还没有壁纸", color = GD.text2, fontSize = 14.sp)
                             l.more -> TextButton(onClick = { scope.launch { l.load(false) } }) { Text("加载更多", color = GD.accent) }
                         }
                     }
@@ -152,9 +153,10 @@ private fun plazaBy(i: PlazaItem): String {
 }
 
 @Composable
-private fun Cell(i: PlazaItem, onClick: () -> Unit) = Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+/** tall：只看竖屏时格子也用竖的，不然封面只剩中间一条 */
+private fun Cell(i: PlazaItem, tall: Boolean, onClick: () -> Unit) = Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     Box {
-        PlazaThumb(i, Modifier.fillMaxWidth().aspectRatio(16f / 9).clip(RoundedCornerShape(GD.radius)).background(GD.surfaceHigh))
+        PlazaThumb(i, Modifier.fillMaxWidth().aspectRatio(if (tall) 9f / 16 else 16f / 9).clip(RoundedCornerShape(GD.radius)).background(GD.surfaceHigh))
         if (i.isDouyin) Text("抖音", color = GD.onMedia, fontSize = 11.sp,
             modifier = Modifier.align(Alignment.TopStart).padding(6.dp).background(GD.scrim, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
         if (i.isVideo) Text(if (i.duration > 0) "${i.duration.roundToInt()} 秒" else "视频", color = GD.onMedia, fontSize = 11.sp,
@@ -269,7 +271,7 @@ fun TvPlazaItemScreen(first: PlazaItem) {
                 ActionRow("传到电视", enabled = m.sending == null) { note = null; error = null; m.sendPlaza(context.applicationContext, item, WallPrefs.use, WallPrefs.whole) }
                 Divider()
                 SwitchRow("传完直接设为壁纸", WallPrefs.use) { WallPrefs.use = it }
-                if (item.isDouyin) { Divider(); SwitchRow("抖音竖屏作品完整显示", WallPrefs.whole) { WallPrefs.whole = it } }
+                if (item.isDouyin || item.shape == "tall") { Divider(); SwitchRow("竖屏作品完整显示", WallPrefs.whole) { WallPrefs.whole = it } }
             }
             if (m.saving == null) m.sending?.let { WorkRow(it.text, it.progress) }
             (note ?: m.note?.takeIf { "相册" !in it })?.let { ResultRow(it, true) }
@@ -344,7 +346,8 @@ fun TvPlazaShareScreen() {
         scope.launch {
             try { shared = withContext(Dispatchers.IO) {
                 // 手机先读一遍：确认作品能看，也分清是视频还是图文
-                Plaza.share(text, DouyinLink.work(text).video != null, by)
+                val w = DouyinLink.work(text)
+                Plaza.share(text, w.video != null, by, PlazaItem.shapeOf(w.w, w.h))
             }; PlazaList.load(true) }
             catch (e: CancellationException) { throw e } catch (e: Exception) { error = TvWallpaper.why(e) } finally { working = false }
         }
@@ -426,7 +429,7 @@ fun TvPlazaUploadScreen() {
         if (d.done) { Group("已提交", footer = "审核通过后会出现在广场里，进度在「我上传的」里看。") { ResultRow("已提交，等待审核", true) }; return@TvPage }
         val idle = d.working == null
         val ready = d.ready
-        Group("壁纸", footer = "只收横屏，宽度至少 1280；视频不限时长和大小，按原画质上传，声音也会保留。拍摄地点等信息不会上传。") {
+        Group("壁纸", footer = "横屏竖屏都收，长边至少 1280；视频不限时长和大小，按原画质上传，声音也会保留。拍摄地点等信息不会上传。") {
             if (ready != null) {
                 val shot = remember(ready) { BitmapFactory.decodeByteArray(ready.thumb, 0, ready.thumb.size).asImageBitmap() }
                 Image(shot, contentDescription = null, contentScale = ContentScale.FillWidth, modifier = Modifier.fillMaxWidth())

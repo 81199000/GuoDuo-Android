@@ -322,10 +322,19 @@ object TvWallpaper {
     /** 广场里的壁纸：先下到手机，再传到电视 */
     fun sendPlaza(context: Context, i: PlazaItem, use: Boolean, whole: Boolean) = if (i.isDouyin) sendDouyin(context, i.link, use, whole, i) else job("正在下载…") { c, alive ->
         val f = File.createTempFile("plaza-", if (i.isVideo) ".mp4" else ".jpg", context.cacheDir)
+        val wide = File.createTempFile("plaza-wide-", ".mp4", context.cacheDir)
         try {
             Plaza.download(i, f, alive, step("正在下载…"))
-            got = if (i.isVideo) c.sendVideo(f, i.name.replace("/", "-") + ".mp4", use, alive, toTv()) else c.sendPhoto(f.readBytes(), use, alive, toTv())
-        } finally { f.delete() }
+            if (i.isVideo) {
+                val tall = whole && VideoWork.info(f)?.let { Pictures.isTall(it.w, it.h) } == true
+                if (tall) try { VideoWork.export(context, f, wide, listOf(WidenEffect()), 10_000_000, step("正在处理竖屏画面…")) }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("GuoDuo", "竖屏处理失败", e); throw TvFailure("视频处理失败，可以关掉「竖屏作品完整显示」再试") }
+                got = c.sendVideo(if (tall) wide else f, i.name.replace("/", "-") + ".mp4", use, alive, toTv())
+            } else {
+                val b = if (whole) Pictures.load(context, Uri.fromFile(f))?.takeIf { Pictures.isTall(it.width, it.height) } else null
+                got = c.sendPhoto(if (b != null) Pictures.jpeg(Pictures.widen(b)) else f.readBytes(), use, alive, toTv())
+            }
+        } finally { f.delete(); wide.delete() }
         used(i)
         1
     }
@@ -377,7 +386,7 @@ object TvWallpaper {
                 DouyinLink.download(w.video, raw, alive, step("正在下载抖音视频…"))
                 val tall = whole && VideoWork.info(raw)?.let { Pictures.isTall(it.w, it.h) } == true
                 if (tall) try { VideoWork.export(context, raw, wide, listOf(WidenEffect()), 10_000_000, step("正在处理竖屏画面…")) }
-                    catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("GuoDuo", "竖屏处理失败", e); throw TvFailure("视频处理失败，可以关掉「抖音竖屏作品完整显示」再试") }
+                    catch (e: CancellationException) { throw e } catch (e: Exception) { Log.w("GuoDuo", "竖屏处理失败", e); throw TvFailure("视频处理失败，可以关掉「竖屏作品完整显示」再试") }
                 val name = w.title.replace("/", "-").take(20).ifEmpty { "抖音视频 " + stamp() }
                 got = c.sendVideo(if (tall) wide else raw, "$name.mp4", use, alive, toTv())
                 ok = 1

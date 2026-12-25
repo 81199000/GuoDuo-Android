@@ -35,6 +35,8 @@ data class PlazaItem(
     val link: String = "",
     /** 上传者自愿留的署名；空 = 匿名 */
     val author: String = "", val authorFrom: String = "", val avatar: String = "",
+    /** 横竖分类 wide / tall；空 = 不知道 */
+    val shape: String = "",
 ) {
     val isVideo get() = kind == "video"
     val isDouyin get() = link.isNotEmpty()
@@ -46,10 +48,13 @@ data class PlazaItem(
         else "${if (isVideo) "视频" else "图片"} · $w×$h · ${Feedback.bytes(bytes)}"
 
     companion object {
+        fun shapeOf(w: Int, h: Int) = if (w <= 0 || h <= 0) "" else if (h > w) "tall" else "wide"
         fun from(j: JSONObject) = PlazaItem(
             j.text("id"), j.text("kind"), j.text("name"), j.optInt("w"), j.optInt("h"), j.optDouble("duration", 0.0), j.optLong("bytes"),
             j.optInt("likes"), j.optInt("downloads"), j.optBoolean("liked"), j.text("file"), j.text("thumb"), j.text("status"), j.text("reason"), j.text("link"),
             j.text("author"), if (j.text("author_from") == "douyin") "抖音" else "红果", j.text("avatar"),
+            // 旧服务器不给，用尺寸算
+            shape = j.text("shape").ifEmpty { shapeOf(j.optInt("w"), j.optInt("h")) },
         )
     }
 }
@@ -70,7 +75,7 @@ class PlazaAuthor(val name: String, private val face: String) {
     }
 }
 
-/** 「壁纸广场」接口：oneduo.app/api/tvwall（同 iOS HGPlaza）。上传的横屏图片 / 视频先审核再公开；抖音链接免审，服务器只存链接，标题和封面由看的人的手机找抖音取。全是阻塞调用 */
+/** 「壁纸广场」接口：oneduo.app/api/tvwall（同 iOS HGPlaza）。上传的图片 / 视频先审核再公开；抖音链接免审，服务器只存链接，标题和封面由看的人的手机找抖音取。全是阻塞调用 */
 object Plaza {
     /** 超过这个大小就分片传（服务器单次请求最多收 100MB） */
     private const val SPLIT_OVER = 32L * 1024 * 1024
@@ -100,7 +105,7 @@ object Plaza {
 
     private fun items(j: JSONObject) = j.optJSONArray("items")?.let { a -> List(a.length()) { PlazaItem.from(a.getJSONObject(it)) } }.orEmpty()
 
-    fun list(sort: String, kind: String, page: Int): Pair<List<PlazaItem>, Boolean> = call("list?sort=$sort&kind=$kind&page=$page").let { items(it) to it.optBoolean("more") }
+    fun list(sort: String, kind: String, shape: String, page: Int): Pair<List<PlazaItem>, Boolean> = call("list?sort=$sort&kind=$kind&shape=$shape&page=$page").let { items(it).filter { i -> shape.isEmpty() || i.shape == shape } to it.optBoolean("more") }
     fun mine(): List<PlazaItem> = items(call("mine"))
     fun remove(id: String) { call("remove/$id", "POST") }
     /** copyright = 侵权举报，服务器会先隐藏再复核；其他违规攒够次数才隐藏 */
@@ -115,10 +120,10 @@ object Plaza {
      * 分享抖音链接：作者开放下载的才能分享，免审，直接公开。second = 广场里已经有这个作品。
      * 只发查过的那个编号；allow_download 告诉服务器这一版查过了，不带的旧版会被拒
      */
-    suspend fun share(text: String, video: Boolean, author: PlazaAuthor?): Pair<PlazaItem, Boolean> {
+    suspend fun share(text: String, video: Boolean, author: PlazaAuthor?, shape: String): Pair<PlazaItem, Boolean> {
         val work = DouyinLink.id(text)
         DouyinPermit.require(work)
-        val o = JSONObject().put("text", "https://www.douyin.com/video/$work").put("kind", if (video) "video" else "photo").put("allow_download", "1")
+        val o = JSONObject().put("text", "https://www.douyin.com/video/$work").put("kind", if (video) "video" else "photo").put("allow_download", "1").put("shape", shape)
         if (author != null) {
             o.put("author", author.name).put("author_from", "hongguo")
             author.avatar()?.let { o.put("avatar", android.util.Base64.encodeToString(it, android.util.Base64.NO_WRAP)) }
@@ -143,12 +148,12 @@ object Plaza {
     }
 
     private fun checkShape(w: Int, h: Int) {
-        val r = w.toFloat() / maxOf(h, 1)
-        if (w < 1280 || h < 540 || r < 1.32f || r > 3.6f) throw TvFailure("只收横屏壁纸，宽度至少 1280，这个是 $w×$h")
+        val a = maxOf(w, h); val b = minOf(w, h)
+        if (a < 1280 || b < 540 || a > 8192 || a > b * 3.6f) throw TvFailure("尺寸不合适：长边至少 1280，短边至少 540，也不能太细长，这个是 $w×$h")
     }
 
     private fun thumb(b: Bitmap): ByteArray {
-        val k = minOf(1f, 640f / b.width)
+        val k = minOf(1f, 640f / b.width, 960f / b.height)     // 竖图也限高，不然封面超过服务器上限
         return Pictures.jpeg(Bitmap.createScaledBitmap(b, (b.width * k).roundToInt(), maxOf(1, (b.height * k).roundToInt()), true), 80)
     }
 
@@ -267,13 +272,14 @@ object Plaza {
 object PlazaList {
     var sort by mutableStateOf("new")
     var kind by mutableStateOf("")
+    var shape by mutableStateOf("")
     var items by mutableStateOf(emptyList<PlazaItem>()); private set
     var more by mutableStateOf(false); private set
     var loading by mutableStateOf(false); private set
     var error by mutableStateOf<String?>(null); private set
     private var page = 0
     private var shown: String? = null
-    private val query get() = "$sort|$kind"
+    private val query get() = "$sort|$kind|$shape"
 
     fun replace(i: PlazaItem) { items = items.map { if (it.id == i.id) i else it } }
 
@@ -284,7 +290,7 @@ object PlazaList {
         val q = query; val p = if (reset) 0 else page + 1
         loading = true
         try {
-            val (got, m) = withContext(Dispatchers.IO) { Plaza.list(sort, kind, p) }
+            val (got, m) = withContext(Dispatchers.IO) { Plaza.list(sort, kind, shape, p) }
             if (q != query) return
             val old = if (reset) emptyList() else items
             items = old + got.filter { g -> old.none { it.id == g.id } }
