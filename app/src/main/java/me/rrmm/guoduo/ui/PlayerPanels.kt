@@ -318,19 +318,25 @@ private fun MenuDanmaku() {
 fun EpisodePane(
     item: PlayItem, series: Boolean, items: List<PlayItem>, onClose: (() -> Unit)?, onPick: (Int) -> Unit,
     seasons: List<ink.pengfei.lvguo.net.Repo.Season> = emptyList(), onSeason: (ink.pengfei.lvguo.net.Repo.Season) -> Unit = {},
+    glass: Boolean = false,
 ) {
+    // glass：盖在画面上，跟「更多」气泡同款深色半透明，字色固定用浅色
+    val ink = if (glass) GD.onMedia else GD.text
+    val ink2 = if (glass) GD.onMedia.copy(alpha = 0.7f) else GD.text2
+    val ink3 = if (glass) GD.onMedia.copy(alpha = 0.4f) else GD.text3
+    val tile = if (glass) GD.onMedia.copy(alpha = 0.12f) else GD.surfaceHigh
     val total = if (series) items.size else item.total
     val state = rememberLazyGridState()
     LaunchedEffect(item.key) { if (item.index in 0 until total) state.scrollToItem(item.index) }
     Column(
-        Modifier.fillMaxSize().background(GD.surface)
+        Modifier.fillMaxSize().background(if (glass) GD.panelGlass else GD.surface)
             .then(if (onClose == null) Modifier.statusBarsPadding() else Modifier.twoFingerSwipeClose(rightOnly = true, onClose = onClose))
             .navigationBarsPadding(),
     ) {
         Row(Modifier.fillMaxWidth().padding(start = 18.dp, end = if (onClose != null) 4.dp else 18.dp, top = if (onClose != null) 6.dp else 20.dp, bottom = if (onClose != null) 0.dp else 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(item.title, color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text("共 $total 集", color = GD.text2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
-            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起选集", tint = GD.text2) }
+            Text(item.title, color = ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text("共 $total 集", color = ink2, fontSize = 12.sp, modifier = Modifier.padding(start = 12.dp))
+            if (onClose != null) IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起选集", tint = ink2) }
         }
         // 多季剧：直接在这里换季，不用退回详情
         if (series && seasons.size > 1) androidx.compose.foundation.lazy.LazyRow(
@@ -343,9 +349,9 @@ fun EpisodePane(
                 val pending = s.episodes == 0 && !on
                 Text(
                     if (pending) "第${s.number}季 待上线" else "第${s.number}季",
-                    color = when { on -> GD.onMedia; pending -> GD.text3; else -> GD.text2 }, fontSize = 14.sp,
+                    color = when { on -> GD.onMedia; pending -> ink3; else -> ink2 }, fontSize = 14.sp,
                     fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else GD.surfaceHigh)
+                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) GD.accent else tile)
                         .clickable(enabled = !on && !pending) { onSeason(s) }.padding(horizontal = 14.dp, vertical = 7.dp),
                 )
             }
@@ -360,9 +366,9 @@ fun EpisodePane(
                 val number = if (series) items[i].number else i + 1
                 val on = i == item.index
                 Box(
-                    Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else GD.surfaceHigh).clickable { onPick(i) },
+                    Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else tile).clickable { onPick(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text("$number", color = if (on) GD.onMedia else GD.text, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
+                ) { Text("$number", color = if (on) GD.onMedia else ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }
         }
     }

@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.safeDrawing
@@ -757,8 +758,8 @@ fun PlayerPager(
         // 选集（窄屏 / 常规）：从底下弹出来，盖住下面 62%
         if (ui.episodes && item != null && !book) Box(Modifier.fillMaxSize()) {
             Box(Modifier.matchParentSize().clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) { ui.episodes = false })
-            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
-                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason)
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().fillMaxHeight(0.62f).clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).border(0.5.dp, GD.glassStroke, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))) {
+                EpisodePane(item, series, items, onClose = { ui.episodes = false }, onPick = { ui.episodes = false; pick(it) }, seasons = seasons, onSeason = pickSeason, glass = true)
             }
         }
     }
