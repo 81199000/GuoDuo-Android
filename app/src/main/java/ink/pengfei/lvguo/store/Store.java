@@ -182,6 +182,7 @@ public final class Store {
     /** Discard the previous account's local library without syncing deletions. */
     public static synchronized void clearAccountData() {
         for (String key : new String[]{"fav", "like", "history", "fav_pending"}) data().remove(key);
+        sHidden = new JSONObject(); saveHidden();
         flush();
         notifyChanged();
     }
@@ -249,6 +250,7 @@ public final class Store {
         for (ink.pengfei.lvguo.net.Account.Entry e : cloud) {
             newestCloud = Math.max(newestCloud, e.time);
             JSONObject before = local.get(e.seriesId);
+            if (before == null && hiddenFromCloud(e.seriesId, e.time)) continue;
             if (before != null && before.optBoolean("pending_sync")) {
                 try {
                     before.put("cloud_seen", true);
@@ -289,6 +291,43 @@ public final class Store {
         trim(out, HISTORY_LIMIT);
         try { data().put("history", out); } catch (Exception ignored) { }
         flush();
+    }
+
+    /**
+     * 本机删过的观看记录（剧 id → 删除时间）：云端没删成或有延迟时会再拉回来，靠它挡掉；删除之后又看了才重新出现。
+     * 单独存一个文件：library.json 会被核心库整份重写，多出来的字段留不住
+     */
+    private static JSONObject sHidden;
+    private static File hiddenFile() { return new File(App.ctx().getFilesDir(), "history_hidden.json"); }
+    private static JSONObject hidden() {
+        if (sHidden != null) return sHidden;
+        try { sHidden = new JSONObject(new String(readAll(hiddenFile()), "UTF-8")); } catch (Throwable t) { sHidden = new JSONObject(); }
+        return sHidden;
+    }
+    private static void saveHidden() {
+        android.util.AtomicFile file = new android.util.AtomicFile(hiddenFile()); java.io.FileOutputStream out = null;
+        try { out = file.startWrite(); out.write(hidden().toString().getBytes("UTF-8")); file.finishWrite(out); }
+        catch (Exception error) { if (out != null) file.failWrite(out); }
+    }
+
+    private static boolean hiddenFromCloud(String seriesId, long cloudTime) {
+        return HistoryConflict.deletedAfterLocal(cloudTime, hidden().optLong(seriesId, 0));
+    }
+
+    private static void hideFromCloud(String seriesId) {
+        try {
+            JSONObject hidden = hidden();
+            hidden.put(seriesId, System.currentTimeMillis());
+            while (hidden.length() > 500) {
+                String oldest = null;
+                for (java.util.Iterator<String> it = hidden.keys(); it.hasNext();) {
+                    String id = it.next();
+                    if (oldest == null || hidden.optLong(id) < hidden.optLong(oldest)) oldest = id;
+                }
+                hidden.remove(oldest);
+            }
+            saveHidden();
+        } catch (Exception ignored) { }
     }
 
     private static boolean sameHistoryEpisode(ink.pengfei.lvguo.net.Account.Entry entry, JSONObject local) {
@@ -388,7 +427,7 @@ public final class Store {
         // 历史先在本机删掉再通知云端：删除后 watched() 就查不到了，先取出这一条
         Item historyEntry = "history".equals(key) ? watched(seriesId) : null;
         // 删历史只是不想在列表里看到，看到哪一集哪一秒还替他记着：再点开这部剧照样接着放
-        if (historyEntry != null) keepResume(historyEntry);
+        if (historyEntry != null) { keepResume(historyEntry); hideFromCloud(seriesId); }
         JSONArray a = arr(key);
         boolean removed = false;
         for (int i = a.length() - 1; i >= 0; i--) {
