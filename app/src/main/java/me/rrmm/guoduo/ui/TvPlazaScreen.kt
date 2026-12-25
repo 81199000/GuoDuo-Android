@@ -1,5 +1,7 @@
 package me.rrmm.guoduo.ui
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -138,6 +140,14 @@ private fun plazaName(i: PlazaItem): String {
     return title.ifEmpty { i.name }
 }
 
+/** 封面下面那行名字：抖音作品写原作者，自己上传的写上传者 */
+@Composable
+private fun plazaBy(i: PlazaItem): String {
+    if (!i.isDouyin) return i.author.ifEmpty { "匿名" }
+    val author by produceState("", i.id) { value = DouyinCovers.meta(i.link)?.author.orEmpty() }
+    return if (author.isEmpty()) "抖音作品" else "@$author"
+}
+
 @Composable
 private fun Cell(i: PlazaItem, onClick: () -> Unit) = Column(Modifier.clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(5.dp)) {
     Box {
@@ -148,7 +158,7 @@ private fun Cell(i: PlazaItem, onClick: () -> Unit) = Column(Modifier.clickable(
             modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(GD.scrim, CircleShape).padding(horizontal = 7.dp, vertical = 2.dp))
     }
     Text(plazaName(i), color = GD.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    Text(i.author.ifEmpty { "匿名" }, color = GD.text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    Text(plazaBy(i), color = GD.text2, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         Icon(if (i.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, contentDescription = "赞", tint = if (i.liked) GD.accent else GD.text2, modifier = Modifier.size(14.dp))
         Text("${i.likes}", color = GD.text2, fontSize = 12.sp)
@@ -193,6 +203,8 @@ fun TvPlazaItemScreen(first: PlazaItem) {
     var work by remember { mutableStateOf<DouyinLink.Work?>(null) }
     var loadError by remember { mutableStateOf<String?>(null) }
     var again by remember { mutableIntStateOf(0) }
+    /** 预览播放失败；作品信息还在，作者照常显示 */
+    var broken by remember { mutableStateOf(false) }
     LaunchedEffect(item.link, again) {
         if (!item.isDouyin || work != null) return@LaunchedEffect
         loadError = null
@@ -207,16 +219,16 @@ fun TvPlazaItemScreen(first: PlazaItem) {
     TvPage(plazaName(item)) {
         // 竖屏作品限高，不然一屏只剩画面，看不到下面的按钮
         val shape = Modifier.heightIn(max = 440.dp).aspectRatio(work?.takeIf { item.linkOnly && it.w > 0 && it.h > 0 }?.let { it.w.toFloat() / it.h } ?: item.ratio).clip(RoundedCornerShape(GD.radius)).background(GD.surfaceHigh)
-        val url = if (item.isDouyin) work?.let { it.video ?: it.images.firstOrNull() } else Plaza.url(item.file)
+        val url = if (broken) null else if (item.isDouyin) work?.let { it.video ?: it.images.firstOrNull() } else Plaza.url(item.file)
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             PlazaThumb(item, shape)
             if (url == null) { if (loadError == null) CircularProgressIndicator(color = GD.onMedia, strokeWidth = 2.dp) }
-            else if (item.isVideo) LoopVideo(url, shape) { loadError = "视频播放不了，稍后再试"; work = null }
+            else if (item.isVideo) LoopVideo(url, shape) { loadError = "视频播放不了，稍后再试"; broken = true }
             else AsyncImage(url, contentDescription = item.name, contentScale = ContentScale.Fit, modifier = shape)
         }
         loadError?.let { e -> Row(verticalAlignment = Alignment.CenterVertically) {
             Text(e, color = GD.accent, fontSize = 13.sp, modifier = Modifier.weight(1f))
-            TextButton(onClick = { again++ }) { Text("重试", color = GD.accent) }
+            TextButton(onClick = { work = null; broken = false; loadError = null; again++ }) { Text("重试", color = GD.accent) }
         } }
         Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { act { val n = Plaza.like(item); PlazaList.replace(n) } }) {
@@ -231,6 +243,7 @@ fun TvPlazaItemScreen(first: PlazaItem) {
             Text(item.author.ifEmpty { "匿名" }, color = GD.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (item.author.isNotEmpty()) Text(item.authorFrom, color = GD.text2, fontSize = 12.sp)
         }
+        if (item.isDouyin) SourceGroup(item.link, work, loadError != null)
         Group("保存") {
             ActionRow("下载到手机", enabled = m.sending == null) { if (Album.needsPermission) ask.launch(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) else save() }
             m.saving?.let { j ->
@@ -266,6 +279,30 @@ fun TvPlazaItemScreen(first: PlazaItem) {
     if (asking) Ask("举报这张壁纸？", null, listOf(true to "侵犯版权或肖像", false to "违规、广告或其他").map { (c, t) -> t to { act { Plaza.report(item.id, c); note = "已举报，我们会尽快处理" } } }) { asking = false }
 }
 
+/** 抖音作品的出处：原作者、原链接 */
+@Composable
+private fun SourceGroup(link: String, work: DouyinLink.Work?, failed: Boolean) {
+    val context = LocalContext.current
+    var copied by remember { mutableIntStateOf(0) }
+    LaunchedEffect(copied) { if (copied > 0) { delay(2000); copied = 0 } }
+    Group("作品出处") {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("原作者", color = GD.text2, fontSize = 14.sp)
+            Text(when { work == null -> if (failed) "没读到" else "正在读取…"; work.author.isEmpty() -> "抖音没有提供"; else -> "@${work.author}" },
+                color = if (work == null) GD.text2 else GD.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+            if (!work?.avatar.isNullOrEmpty()) AsyncImage(work?.avatar, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(24.dp).clip(CircleShape).background(GD.surfaceHigh))
+        }
+        Divider()
+        Row(Modifier.fillMaxWidth().clickable {
+            (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("抖音链接", link))
+            copied++
+        }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(link.removePrefix("https://"), color = GD.text2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (copied > 0) "已复制" else "复制链接", color = GD.accent, fontSize = 14.sp)
+        }
+    }
+}
+
 /** 静音循环播放；切到后台就停。浏览器标识和下载时一样，抖音才给 */
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -274,7 +311,9 @@ private fun LoopVideo(url: String, modifier: Modifier, onError: () -> Unit) {
     val player = remember(url) { ExoPlayer.Builder(context)
         .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultHttpDataSource.Factory().setUserAgent(DouyinLink.UA).setAllowCrossProtocolRedirects(true))).build().apply {
         addListener(object : Player.Listener { override fun onPlayerError(e: androidx.media3.common.PlaybackException) = onError() })
-         volume = 0f; repeatMode = Player.REPEAT_MODE_ONE; setMediaItem(MediaItem.fromUri(url)); prepare() } }
+        // 预览不出声，音轨不解码
+        trackSelectionParameters = trackSelectionParameters.buildUpon().setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_AUDIO, true).build()
+        volume = 0f; repeatMode = Player.REPEAT_MODE_ONE; setMediaItem(MediaItem.fromUri(url)); prepare() } }
     @Suppress("DEPRECATION") val life = androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
     DisposableEffect(player) {
         val o = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) player.play() else if (e == Lifecycle.Event.ON_PAUSE) player.pause() }
