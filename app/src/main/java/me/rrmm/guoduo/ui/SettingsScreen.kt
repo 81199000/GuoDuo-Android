@@ -267,7 +267,7 @@ private fun PlaybackSettings() {
             }
         }
         Divider()
-        SettingRow(Icons.Filled.Speed, GD.settingOrange, "默认倍速", "每次打开播放页都从这个倍速起播") {
+        SettingRow(Icons.Filled.Speed, GD.settingOrange, "默认倍速", "在播放页换了倍速，这里也跟着变") {
             MenuValue(RATES.map { rateText(it) }, RATES.indexOf(defaultRate).coerceAtLeast(0)) {
                 defaultRate = RATES[it]; prefs.edit().putFloat(DEFAULT_RATE_KEY, RATES[it]).apply()
             }
@@ -411,7 +411,7 @@ private fun MenuSettings() {
 private fun TvSettings() {
     val nav = LocalNav.current
     Group("电视") {
-        SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "连接遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
+        SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "电视遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
         Divider()
         SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装到电视", "手机直接给安卓电视装应用，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
         Divider()

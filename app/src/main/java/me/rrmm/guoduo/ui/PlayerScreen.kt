@@ -541,7 +541,8 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
         flash(if (value == "auto") "清晰度：自动" else "清晰度：$value")
     }
 
-    fun pickRate(value: Float) { holder.rate(value); flash("倍速：${rateText(value)}") }
+    /** 选了就一直记住（同 iOS），设置里的默认倍速是同一个值 */
+    fun pickRate(value: Float) { holder.rate(value); App.prefs().edit().putFloat(me.rrmm.guoduo.player.DEFAULT_RATE_KEY, value).apply(); flash("倍速：${rateText(value)}") }
 }
 
 fun rateText(rate: Float): String = (if (rate % 1f == 0f) rate.toInt().toString() else rate.toString()) + "×"
