@@ -32,6 +32,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DoNotTouch
@@ -192,7 +193,7 @@ fun ConsolePane(
                         SocialRow(ui)
                         // 一排放得下就均分铺满整行，放不下（窄屏）才横滑
                         BoxWithConstraints(Modifier.fillMaxWidth()) {
-                            val fits = maxWidth >= 68.dp * 11 + 8.dp * 10
+                            val fits = maxWidth >= 62.dp * 12 + 8.dp * 11
                             Row(
                                 if (fits) Modifier.fillMaxWidth() else Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -202,10 +203,11 @@ fun ConsolePane(
                                 Tile(Icons.Filled.Hd, qualityLabel(ui), cell, on = sub == MoreSub.Quality) { ui.sub = if (sub == MoreSub.Quality) null else MoreSub.Quality }
                                 Tile(Icons.Filled.Speed, rateLabel(ui), cell, on = sub == MoreSub.Rate) { ui.sub = if (sub == MoreSub.Rate) null else MoreSub.Rate }
                                 Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
+                                Tile(Icons.Filled.Timer, me.rrmm.guoduo.player.SleepTimer.title, cell, on = sub == MoreSub.Sleep || me.rrmm.guoduo.player.SleepTimer.active) { ui.sub = if (sub == MoreSub.Sleep) null else MoreSub.Sleep }
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
                                 Tile(Icons.Filled.DoNotTouch, "防误触", cell, on = TapGuard.on) { ui.toggleTapGuard() }
-                                Tile(Icons.Filled.Tv, "投到电视", cell) { ui.openCast() }
+                                Tile(Icons.Filled.Tv, castTitle, cell) { ui.openCast() }
                                 if (ui.pipSupported) Tile(Icons.Filled.PictureInPictureAlt, "画中画", cell) { ui.enterPip() }
                                 Tile(Icons.Filled.LockOpen, "锁定", cell) { locked = true; ui.sub = null; ui.flash("触控板已锁定") }
                                 Tile(Icons.Filled.Close, "退出", cell, onClick = onBack)

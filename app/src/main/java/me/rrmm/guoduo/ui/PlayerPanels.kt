@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.CircularProgressIndicator
@@ -95,6 +96,7 @@ import me.rrmm.guoduo.data.Api
 import me.rrmm.guoduo.data.Comment
 import me.rrmm.guoduo.data.PlayItem
 import me.rrmm.guoduo.data.readable
+import me.rrmm.guoduo.player.SleepTimer
 import kotlin.math.abs
 
 val RATES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
@@ -142,6 +144,7 @@ private fun Option(text: String, on: Boolean, onClick: () -> Unit) {
 @Composable
 fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified, console: Boolean = false) {
     if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight, console); return }
+    if (sub == MoreSub.Sleep) { SleepOptions(modifier); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -152,9 +155,23 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
                     ui.holder.definitions.forEach { d -> Option(d.uppercase(), ui.quality == d || (ui.quality != "auto" && ui.quality !in ui.holder.definitions && ui.holder.definition == d)) { ui.pickQuality(d) } }
                 }
                 MoreSub.Rate -> RATES.forEach { r -> Option(rateText(r), ui.holder.rate == r) { ui.pickRate(r) } }
-                MoreSub.Danmaku, MoreSub.Cast -> Unit
+                MoreSub.Danmaku, MoreSub.Sleep, MoreSub.Cast -> Unit
             }
         }
+    }
+}
+
+/** 定时关闭：不定时 / 几分钟后 / 看完几集（同 iOS） */
+@Composable
+private fun SleepOptions(modifier: Modifier) {
+    val mode = SleepTimer.mode
+    Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("定时关闭", color = GD.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+            Pill("不定时", !SleepTimer.active, Modifier.width(80.dp)) { SleepTimer.set(SleepTimer.Mode.Off) }
+        }
+        OptionRow("分钟后", SleepTimer.MINUTES.map { "$it 分" }, SleepTimer.MINUTES.indexOf((mode as? SleepTimer.Mode.Minutes)?.value), true) { SleepTimer.set(SleepTimer.Mode.Minutes(SleepTimer.MINUTES[it])) }
+        OptionRow("看完", SleepTimer.EPISODES.map { SleepTimer.episodeTitle(it) }, SleepTimer.EPISODES.indexOf((mode as? SleepTimer.Mode.Episodes)?.value), true) { SleepTimer.set(SleepTimer.Mode.Episodes(SleepTimer.EPISODES[it])) }
     }
 }
 
@@ -232,10 +249,11 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
     add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
-    add(NavMoreItem("tv", "投到电视", Icons.Filled.Tv, closes = false) { ui.openCast(inMenu = true) })
+    add(NavMoreItem("tv", castTitle, Icons.Filled.Tv, closes = false) { ui.openCast(inMenu = true) })
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd, closes = false) { ui.sub = MoreSub.Quality })
     add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f, closes = false) { ui.sub = MoreSub.Rate })
     add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on, closes = false) { ui.sub = MoreSub.Danmaku })
+    add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active, closes = false) { ui.sub = MoreSub.Sleep })
     if (ui.pipSupported) add(NavMoreItem("pip", "画中画", Icons.Filled.PictureInPictureAlt) { ui.enterPip() })
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
@@ -245,7 +263,7 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
 // MARK: 「更多」气泡里的二级页（气泡不关，换内容；气泡一直是深色，字色固定用 onMedia）
 
 val MoreSub.title: String get() = when (this) {
-    MoreSub.Quality -> "清晰度"; MoreSub.Rate -> "倍速"; MoreSub.Danmaku -> "弹幕"; MoreSub.Cast -> "投到电视"
+    MoreSub.Quality -> "清晰度"; MoreSub.Rate -> "倍速"; MoreSub.Danmaku -> "弹幕"; MoreSub.Cast -> "投到电视"; MoreSub.Sleep -> "定时关闭"
 }
 
 @Composable
@@ -261,6 +279,7 @@ fun MenuSub(ui: PlayerUi, sub: MoreSub) {
         MoreSub.Rate -> MenuPills(RATES.map { rateText(it) }, RATES.indexOf(ui.holder.rate)) { ui.pickRate(RATES[it]) }
         MoreSub.Danmaku -> MenuDanmaku()
         MoreSub.Cast -> CastMenu(ui)
+        MoreSub.Sleep -> MenuSleep()
     }
 }
 
@@ -286,6 +305,17 @@ private fun MenuPills(options: List<String>, selected: Int, enabled: Boolean = t
             }
         }
     }
+}
+
+/** 定时关闭：不定时 / 几分钟后 / 看完几集 */
+@Composable
+private fun MenuSleep() {
+    val mode = SleepTimer.mode
+    MenuPills(listOf("不定时"), if (SleepTimer.active) -1 else 0) { SleepTimer.set(SleepTimer.Mode.Off) }
+    MenuHint("分钟后")
+    MenuPills(SleepTimer.MINUTES.map { "$it 分" }, SleepTimer.MINUTES.indexOf((mode as? SleepTimer.Mode.Minutes)?.value)) { SleepTimer.set(SleepTimer.Mode.Minutes(SleepTimer.MINUTES[it])) }
+    MenuHint("看完")
+    MenuPills(SleepTimer.EPISODES.map { SleepTimer.episodeTitle(it) }, SleepTimer.EPISODES.indexOf((mode as? SleepTimer.Mode.Episodes)?.value)) { SleepTimer.set(SleepTimer.Mode.Episodes(SleepTimer.EPISODES[it])) }
 }
 
 @Composable

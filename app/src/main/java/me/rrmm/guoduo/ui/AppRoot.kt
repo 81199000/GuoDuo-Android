@@ -58,6 +58,7 @@ sealed interface Route {
     data class Detail(val ref: SeriesRef) : Route
     data class Player(val ref: SeriesRef, val index: Int, val positionMs: Long) : Route
     data object Settings : Route
+    data class SettingsPage(val group: SettingsGroup) : Route
     data object RingAdjust : Route
     data object Login : Route
     data object Feedback : Route
@@ -112,6 +113,7 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun find(route: Route.Find) { stack.add(route) }
     fun board(route: Route.Board) { stack.add(route) }
     fun settings() { if (stack.lastOrNull() != Route.Settings) stack.add(Route.Settings) }
+    fun settings(group: SettingsGroup) = once(Route.SettingsPage(group))
     fun ringAdjust() { if (stack.lastOrNull() != Route.RingAdjust) stack.add(Route.RingAdjust) }
     fun login() { if (stack.lastOrNull() != Route.Login) stack.add(Route.Login) }
     fun feedback() { if (stack.lastOrNull() != Route.Feedback) stack.add(Route.Feedback) }
@@ -156,6 +158,10 @@ fun AppRoot(activity: Activity) {
             isAppearanceLightNavigationBars = !dark
         }
     }
+    // 普通投屏时电视从手机上拉片：不管停在哪一页都别熄屏
+    val casting = me.rrmm.guoduo.data.CastSession.target != null
+    val view = androidx.compose.ui.platform.LocalView.current
+    androidx.compose.runtime.DisposableEffect(casting) { view.keepScreenOn = casting; onDispose { view.keepScreenOn = false } }
     Themed(dark) { Root(activity, stack, tab) }
 }
 
@@ -202,6 +208,7 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         is Route.Player -> SeriesPlayerScreen(top)
                         is Route.Board -> BoardScreen(top)
                         Route.Settings -> SettingsScreen()
+                        is Route.SettingsPage -> SettingsGroupScreen(top.group)
                         Route.RingAdjust -> RingAdjustScreen()
                         Route.Login -> LoginScreen()
                         Route.Feedback -> FeedbackScreen()

@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.SmartDisplay
 import me.rrmm.guoduo.player.Listen
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.CenterFocusStrong
@@ -112,6 +113,43 @@ import me.rrmm.guoduo.data.Api
 
 private val qualities = listOf("auto" to "自动", "1080p" to "1080P", "720p" to "720P", "480p" to "480P", "360p" to "360P")
 
+/** 设置的二级页（同 iOS：首页只留常用项和分类入口，细项在各自的页里） */
+enum class SettingsGroup(val title: String) { Playback("播放与沉浸"), Danmaku("弹幕"), Menu("菜单与手势"), Tv("电视与壁纸"), Help("反馈与通知") }
+
+@Composable
+fun SettingsGroupScreen(group: SettingsGroup) = SettingsPage(group.title, large = false) {
+    when (group) {
+        SettingsGroup.Playback -> PlaybackSettings()
+        SettingsGroup.Danmaku -> DanmakuSettings()
+        SettingsGroup.Menu -> MenuSettings()
+        SettingsGroup.Tv -> TvSettings()
+        SettingsGroup.Help -> HelpSettings()
+    }
+}
+
+/** 设置首页和二级页的公共外框：返回键 + 标题 + 居中的一列 */
+@Composable
+private fun SettingsPage(title: String, large: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val nav = LocalNav.current
+    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
+            if (!large) Text(title, color = GD.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+        }
+        LazyColumn(
+            Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
+        ) {
+            item {
+                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
+                    if (large) Text(title, color = GD.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
+                    content()
+                }
+            }
+        }
+    }
+}
+
 /**
  * 设置，排法同 iOS HGMineSettings（苹果设置同款分组）：小方块图标 + 标题 + 右边的值 / 开关。
  * 只放安卓版真有的功能。
@@ -121,14 +159,6 @@ fun SettingsScreen() {
     val nav = LocalNav.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val prefs = remember { App.prefs() }
-    var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
-    var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
-    var defaultRate by remember { mutableStateOf(prefs.getFloat(DEFAULT_RATE_KEY, 1f)) }
-    var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
-    var listen by remember { mutableStateOf(Listen.on) }
-    var playCard by remember { mutableStateOf(Listen.card) }
-    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var cache by remember { mutableStateOf<Long?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
     var loggedIn by remember { mutableStateOf(Session.loggedIn()) }
@@ -137,203 +167,57 @@ fun SettingsScreen() {
         Session.listen(watcher)
         onDispose { Session.unlisten(watcher) }
     }
-    var qualityMenu by remember { mutableStateOf(false) }
-    var gestureGuide by remember { mutableStateOf(false) }
-    var tintPicker by remember { mutableStateOf(false) }
-    var ringPicker by remember { mutableStateOf(false) }
-    val ringNav = LocalNav.current
-
     LaunchedEffect(Unit) {
         cache = try { Api.cacheBytes(context) } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
 
-    Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding().navigationBarsPadding()) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { nav.back() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = GD.text) }
-        }
-        LazyColumn(
-            Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp),
-        ) {
-            item {
-                Column(Modifier.widthIn(max = 640.dp).fillMaxWidth()) {
-                    Text("设置", color = GD.text, fontSize = 32.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, bottom = 4.dp))
-                    val styles = listOf(HomeStyle.NETFLIX, HomeStyle.CLASSIC, HomeStyle.SHELF)
-                    Group("外观", footer = when (HomeStyle.style) {
-                        HomeStyle.CLASSIC -> "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
-                        HomeStyle.SHELF -> "专辑：一排影碟盒左右翻，点中间那盒播放。专辑架和播放页一直是夜晚色。"
-                        else -> "奈飞：大海报 + 一行一个榜单，横着滑。"
-                    }) {
-                        SettingRow(Icons.Filled.Contrast, GD.settingGray, "外观") {
-                            MenuValue(Appearance.entries.map { it.title }, Appearance.current.ordinal) { Appearance.set(Appearance.entries[it]) }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页主题") {
-                            MenuValue(listOf("奈飞", "红果", "专辑"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
-                        }
-                    }
-                    Group("播放", footer = "手势：上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回，双指上 / 下滑按上面设置。") {
-                        SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
-                            Box {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(qualities.firstOrNull { it.first == quality }?.second ?: quality.uppercase(), color = GD.text2, fontSize = 15.sp)
-                                    Icon(Icons.Filled.UnfoldMore, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
-                                }
-                                DropdownMenu(expanded = qualityMenu, onDismissRequest = { qualityMenu = false }, containerColor = GD.surfaceHigh) {
-                                    qualities.forEach { (id, name) ->
-                                        DropdownMenuItem(
-                                            text = { Text(name, color = if (id == quality) GD.accent else GD.text) },
-                                            onClick = { quality = id; prefs.edit().putString("quality", id).apply(); qualityMenu = false },
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Speed, GD.settingOrange, "默认倍速", "每次打开播放页都从这个倍速起播") {
-                            MenuValue(RATES.map { rateText(it) }, RATES.indexOf(defaultRate).coerceAtLeast(0)) {
-                                defaultRate = RATES[it]; prefs.edit().putFloat(DEFAULT_RATE_KEY, RATES[it]).apply()
-                            }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.AspectRatio, GD.settingOrange, "铺满全屏", "竖版剧放大到屏幕宽度，关了是完整画面") {
-                            Toggle("铺满全屏", fill) { fill = it; prefs.edit().putBoolean("fill_width", it).apply() }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.AutoAwesome, GD.settingOrange, "环境光", "竖屏剧把画面边缘实时延展到两侧，整屏像一块横屏") {
-                            MenuValue(AmbientPrefs.LABELS, AmbientPrefs.level) { AmbientPrefs.level = it }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Headphones, GD.settingOrange, "听书模式", "退出 App 后继续播放声音") {
-                            Toggle("听书模式", listen) {
-                                listen = it; prefs.edit().putBoolean(Listen.KEY, it).apply()
-                                // 第一次打开时要通知权限，通知栏才有播放控制（Android 13+）
-                                if (it && android.os.Build.VERSION.SDK_INT >= 33) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                            }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "锁屏播放卡片", "听书时在锁屏和通知栏显示播放控制；关闭后只留一条普通通知，耳机按键也不控制播放") {
-                            Toggle("锁屏播放卡片", playCard) { playCard = it; prefs.edit().putBoolean(Listen.CARD_KEY, it).apply() }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
-                            Toggle("自动沉浸式", autoImmersive) {
-                                autoImmersive = it; prefs.edit().putBoolean("immersive_auto", it).apply(); Immersive.override = null
-                            }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.DonutLarge, GD.settingOrange, "灵动岛进度圈", "沉浸式播放时，进度绕着前摄画一圈；没显示或没对准，可以自己调位置") {
-                            Toggle("灵动岛进度圈", NavPrefs.cameraRing) { NavPrefs.cameraRing = it }
-                        }
-                        if (NavPrefs.cameraRing) {
-                            Divider()
-                            SettingRow(Icons.Filled.Palette, GD.settingOrange, "进度圈颜色", onClick = { ringPicker = true }) {
-                                Text(NavPrefs.ringTint.title, color = GD.text2, fontSize = 15.sp); Chevron()
-                            }
-                            Divider()
-                            SettingRow(Icons.Filled.CenterFocusStrong, GD.settingOrange, "进度圈位置和大小", onClick = { ringNav.ringAdjust() }) {
-                                val manual = NavPrefs.ringFit(RingScreen.of(androidx.compose.ui.platform.LocalView.current).key) != null
-                                Text(if (manual) "手动" else "自动", color = GD.text2, fontSize = 15.sp); Chevron()
-                            }
-                        }
-                    }
-                    Group("播放菜单", footer = "菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。灵动岛开关在上面「灵动岛进度圈」。") {
-                        SettingRow(Icons.Filled.Palette, GD.settingOrange, "菜单胶囊颜色", onClick = { tintPicker = true }) {
-                            Text(NavPrefs.tint.title, color = GD.text2, fontSize = 15.sp); Chevron()
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.ViewSidebar, GD.settingOrange, "菜单栏位置") {
-                            MenuValue(listOf("右下", "左下"), if (NavPrefs.left) 1 else 0) { NavPrefs.left = it == 1 }
-                        }
-                        Divider()
-                        // 展开 / 直板机竖屏时右侧状态图标会压住下胶囊：往里收一点
-                        SettingRow(Icons.Filled.FirstPage, GD.settingOrange, "下胶囊离边") {
-                            Slider(
-                                value = NavPrefs.extraInset, onValueChange = { NavPrefs.extraInset = it }, valueRange = 0f..60f, steps = 29,
-                                colors = SliderDefaults.colors(thumbColor = GD.onMedia, activeTrackColor = GD.toggleOn, inactiveTrackColor = GD.surfaceHigh),
-                                modifier = Modifier.width(120.dp).semantics { contentDescription = "下胶囊离边" },
-                            )
-                            Text("${NavPrefs.extraInset.toInt()}", color = GD.text2, fontSize = 15.sp, modifier = Modifier.width(26.dp))
-                        }
-                        Divider()
-                        SettingRow(Icons.AutoMirrored.Filled.HelpOutline, GD.settingOrange, "手势说明", onClick = { gestureGuide = true }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指上滑") {
-                            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.up.ordinal) { NavPrefs.up = TwoFingerChoice.entries[it] }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指下滑") {
-                            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.down.ordinal) { NavPrefs.down = TwoFingerChoice.entries[it] }
-                        }
-                    }
-                    Group("弹幕", footer = "密度、透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
-                        SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕") {
-                            Toggle("弹幕", DanmakuPrefs.on) { DanmakuPrefs.on = it }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.FormatListNumbered, GD.settingOrange, "弹幕显示行数") {
-                            MenuValue(DanmakuPrefs.LINES, DanmakuPrefs.lines) { DanmakuPrefs.lines = it }
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
-                            MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
-                        }
-                    }
-                    Group("连电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
-                        SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "连接遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装到电视", "手机直接给安卓电视装应用，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.ConnectedTv, GD.settingBlue, "电视桌面", "给电视装 Aerial 桌面，随时能恢复", onClick = { nav.tvDesktop() }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.Wallpaper, GD.settingBlue, "电视壁纸", "把手机里的图片、视频传到 Aerial 桌面", onClick = { nav.tvWallpaper() }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.PhotoLibrary, GD.settingBlue, "壁纸广场", "大家分享的壁纸，能存到手机，也能传到电视", onClick = { nav.tvPlaza() }) { Chevron() }
-                        Divider()
-                        val tvs = TvStore.devices
-                        if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
-                        tvs.forEachIndexed { i, tv ->
-                            if (i > 0) Divider()
-                            SettingRow(Icons.Filled.Tv, GD.settingBlue, tv.name) {
-                                Text("移除", color = GD.accent, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { TvStore.forget(tv) }.padding(vertical = 4.dp, horizontal = 4.dp))
-                            }
-                        }
-                    }
-                    if (loggedIn) Group("账号", footer = "退出后观看记录和收藏仍保留在这台设备，云端的不受影响。") {
-                        SettingRow(Icons.AutoMirrored.Filled.Logout, GD.settingRed, "退出登录", Session.profile().name.ifEmpty { null }, onClick = { confirmLogout = true }) { Chevron() }
-                    }
-                    Group("反馈与通知") {
-                        SettingRow(Icons.Filled.Feedback, GD.settingBlue, "问题反馈", "遇到 Bug 或有建议，告诉我们", onClick = { nav.feedback() }) { Chevron() }
-                        Divider()
-                        SettingRow(Icons.Filled.Inbox, GD.settingBlue, "我的反馈", "查看处理进度和开发者回复", onClick = { nav.myFeedback() }) {
-                            val unread = me.rrmm.guoduo.data.Feedback.unreadCount
-                            if (unread > 0) Text("$unread", color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-                                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).padding(horizontal = 7.dp, vertical = 1.dp))
-                            Chevron()
-                        }
-                        Divider()
-                        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "通知", "新功能、使用教程", onClick = { nav.notices() }) {
-                            if (me.rrmm.guoduo.data.Notices.unread > 0) Box(Modifier.size(8.dp).background(GD.accent, RoundedCornerShape(4.dp)))
-                            Chevron()
-                        }
-                    }
-                    Group("存储") {
-                        SettingRow(Icons.Filled.Storage, GD.settingGreen, "缓存管理", "占用明细、播放缓存上限、清理", onClick = { nav.storage() }) {
-                            Text(cache?.let { bytesText(it) } ?: "…", color = GD.text2, fontSize = 15.sp)
-                            Chevron()
-                        }
-                    }
-                    Group("关于") {
-                        SettingRow(Icons.Filled.Info, GD.settingGray, "关于果多", "关注我们、检查更新、历史版本、源码", onClick = { nav.about() }) {
-                            Text(if (Updater.phase == Updater.Phase.Idle) "v${BuildConfig.VERSION_NAME}" else Updater.label(),
-                                color = if (Updater.phase == Updater.Phase.Idle) GD.text2 else GD.accent, fontSize = 15.sp)
-                            Chevron()
-                        }
-                    }
-                    BrandFooter(Modifier.padding(top = 28.dp))
-                }
+    SettingsPage("设置", large = true) {
+        val styles = listOf(HomeStyle.NETFLIX, HomeStyle.CLASSIC, HomeStyle.SHELF)
+        Group("外观", footer = when (HomeStyle.style) {
+            HomeStyle.CLASSIC -> "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
+            HomeStyle.SHELF -> "专辑：一排影碟盒左右翻，点中间那盒播放。专辑架和播放页一直是夜晚色。"
+            else -> "奈飞：大海报 + 一行一个榜单，横着滑。"
+        }) {
+            SettingRow(Icons.Filled.Contrast, GD.settingGray, "外观") {
+                MenuValue(Appearance.entries.map { it.title }, Appearance.current.ordinal) { Appearance.set(Appearance.entries[it]) }
+            }
+            Divider()
+            SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页主题") {
+                MenuValue(listOf("奈飞", "红果", "专辑"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
             }
         }
+        Group("播放") {
+            SettingRow(Icons.Filled.SmartDisplay, GD.settingOrange, "播放与沉浸", "清晰度、倍速、环境光、听书、进度圈", onClick = { nav.settings(SettingsGroup.Playback) }) { Chevron() }
+            Divider()
+            SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕", "开关、行数、位置", onClick = { nav.settings(SettingsGroup.Danmaku) }) { Chevron() }
+            Divider()
+            SettingRow(Icons.Filled.Swipe, GD.settingOrange, "菜单与手势", "胶囊颜色和位置、双指滑动、手势说明", onClick = { nav.settings(SettingsGroup.Menu) }) { Chevron() }
+        }
+        Group("存储") {
+            SettingRow(Icons.Filled.Storage, GD.settingGreen, "缓存管理", "占用明细、播放缓存上限、清理", onClick = { nav.storage() }) {
+                Text(cache?.let { bytesText(it) } ?: "…", color = GD.text2, fontSize = 15.sp)
+                Chevron()
+            }
+        }
+        Group("电视") {
+            SettingRow(Icons.Filled.Tv, GD.settingBlue, "电视与壁纸", "遥控器、安装到电视、桌面、壁纸广场", onClick = { nav.settings(SettingsGroup.Tv) }) { Chevron() }
+        }
+        Group("关于") {
+            SettingRow(Icons.Filled.Feedback, GD.settingBlue, "反馈与通知", "问题反馈、处理进度、新功能", onClick = { nav.settings(SettingsGroup.Help) }) {
+                UnreadBadge(me.rrmm.guoduo.data.Feedback.unreadCount + me.rrmm.guoduo.data.Notices.unread)
+                Chevron()
+            }
+            Divider()
+            SettingRow(Icons.Filled.Info, GD.settingGray, "关于果多", "关注我们、检查更新、历史版本、源码", onClick = { nav.about() }) {
+                Text(if (Updater.phase == Updater.Phase.Idle) "v${BuildConfig.VERSION_NAME}" else Updater.label(),
+                    color = if (Updater.phase == Updater.Phase.Idle) GD.text2 else GD.accent, fontSize = 15.sp)
+                Chevron()
+            }
+        }
+        if (loggedIn) Group("账号", footer = "退出后观看记录和收藏仍保留在这台设备，云端的不受影响。") {
+            SettingRow(Icons.AutoMirrored.Filled.Logout, GD.settingRed, "退出登录", Session.profile().name.ifEmpty { null }, onClick = { confirmLogout = true }) { Chevron() }
+        }
+        BrandFooter(Modifier.padding(top = 28.dp))
     }
 
     if (confirmLogout) AlertDialog(
@@ -349,8 +233,144 @@ fun SettingsScreen() {
         },
         dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消", color = GD.text2) } },
     )
+}
 
+/** 设置 → 播放与沉浸 */
+@Composable
+private fun PlaybackSettings() {
+    val nav = LocalNav.current
+    val prefs = remember { App.prefs() }
+    var quality by remember { mutableStateOf(prefs.getString("quality", "720p") ?: "720p") }
+    var qualityMenu by remember { mutableStateOf(false) }
+    var fill by remember { mutableStateOf(prefs.getBoolean("fill_width", true)) }
+    var defaultRate by remember { mutableStateOf(prefs.getFloat(DEFAULT_RATE_KEY, 1f)) }
+    var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
+    var listen by remember { mutableStateOf(Listen.on) }
+    var playCard by remember { mutableStateOf(Listen.card) }
+    val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
+    var ringPicker by remember { mutableStateOf(false) }
+    Group("播放") {
+        SettingRow(Icons.Filled.Hd, GD.settingOrange, "默认清晰度", "这台设备播不了的档位会自动降", onClick = { qualityMenu = true }) {
+            Box {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(qualities.firstOrNull { it.first == quality }?.second ?: quality.uppercase(), color = GD.text2, fontSize = 15.sp)
+                    Icon(Icons.Filled.UnfoldMore, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
+                }
+                DropdownMenu(expanded = qualityMenu, onDismissRequest = { qualityMenu = false }, containerColor = GD.surfaceHigh) {
+                    qualities.forEach { (id, name) ->
+                        DropdownMenuItem(
+                            text = { Text(name, color = if (id == quality) GD.accent else GD.text) },
+                            onClick = { quality = id; prefs.edit().putString("quality", id).apply(); qualityMenu = false },
+                        )
+                    }
+                }
+            }
+        }
+        Divider()
+        SettingRow(Icons.Filled.Speed, GD.settingOrange, "默认倍速", "每次打开播放页都从这个倍速起播") {
+            MenuValue(RATES.map { rateText(it) }, RATES.indexOf(defaultRate).coerceAtLeast(0)) {
+                defaultRate = RATES[it]; prefs.edit().putFloat(DEFAULT_RATE_KEY, RATES[it]).apply()
+            }
+        }
+        Divider()
+        SettingRow(Icons.Filled.AspectRatio, GD.settingOrange, "铺满全屏", "竖版剧放大到屏幕宽度，关了是完整画面") {
+            Toggle("铺满全屏", fill) { fill = it; prefs.edit().putBoolean("fill_width", it).apply() }
+        }
+        Divider()
+        SettingRow(Icons.Filled.AutoAwesome, GD.settingOrange, "环境光", "竖屏剧把画面边缘实时延展到两侧，整屏像一块横屏") {
+            MenuValue(AmbientPrefs.LABELS, AmbientPrefs.level) { AmbientPrefs.level = it }
+        }
+        Divider()
+        SettingRow(Icons.Filled.Headphones, GD.settingOrange, "听书模式", "退出 App 后继续播放声音") {
+            Toggle("听书模式", listen) {
+                listen = it; prefs.edit().putBoolean(Listen.KEY, it).apply()
+                // 第一次打开时要通知权限，通知栏才有播放控制（Android 13+）
+                if (it && android.os.Build.VERSION.SDK_INT >= 33) notifyPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+        Divider()
+        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "锁屏播放卡片", "听书时在锁屏和通知栏显示播放控制；关闭后只留一条普通通知，耳机按键也不控制播放") {
+            Toggle("锁屏播放卡片", playCard) { playCard = it; prefs.edit().putBoolean(Listen.CARD_KEY, it).apply() }
+        }
+    }
+    Group("沉浸式") {
+        SettingRow(Icons.Filled.CloseFullscreen, GD.settingOrange, "自动沉浸式", "播放 5 秒自动隐藏菜单，暂停时显示") {
+            Toggle("自动沉浸式", autoImmersive) {
+                autoImmersive = it; prefs.edit().putBoolean("immersive_auto", it).apply(); Immersive.override = null
+            }
+        }
+        Divider()
+        SettingRow(Icons.Filled.DonutLarge, GD.settingOrange, "灵动岛进度圈", "沉浸式播放时，进度绕着前摄画一圈；没显示或没对准，可以自己调位置") {
+            Toggle("灵动岛进度圈", NavPrefs.cameraRing) { NavPrefs.cameraRing = it }
+        }
+        if (NavPrefs.cameraRing) {
+            Divider()
+            SettingRow(Icons.Filled.Palette, GD.settingOrange, "进度圈颜色", onClick = { ringPicker = true }) {
+                Text(NavPrefs.ringTint.title, color = GD.text2, fontSize = 15.sp); Chevron()
+            }
+            Divider()
+            SettingRow(Icons.Filled.CenterFocusStrong, GD.settingOrange, "进度圈位置和大小", onClick = { nav.ringAdjust() }) {
+                val manual = NavPrefs.ringFit(RingScreen.of(androidx.compose.ui.platform.LocalView.current).key) != null
+                Text(if (manual) "手动" else "自动", color = GD.text2, fontSize = 15.sp); Chevron()
+            }
+        }
+    }
     if (ringPicker) RingTintDialog { ringPicker = false }
+}
+
+/** 设置 → 弹幕 */
+@Composable
+private fun DanmakuSettings() {
+    Group("弹幕", footer = "密度、透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
+        SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕") {
+            Toggle("弹幕", DanmakuPrefs.on) { DanmakuPrefs.on = it }
+        }
+        Divider()
+        SettingRow(Icons.Filled.FormatListNumbered, GD.settingOrange, "弹幕显示行数") {
+            MenuValue(DanmakuPrefs.LINES, DanmakuPrefs.lines) { DanmakuPrefs.lines = it }
+        }
+        Divider()
+        SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
+            MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
+        }
+    }
+}
+
+/** 设置 → 菜单与手势 */
+@Composable
+private fun MenuSettings() {
+    var gestureGuide by remember { mutableStateOf(false) }
+    var tintPicker by remember { mutableStateOf(false) }
+    Group("菜单胶囊", footer = "菜单是一根竖胶囊，按住上下滑有放大镜，松手就点；点「…」弹出更多。") {
+        SettingRow(Icons.Filled.Palette, GD.settingOrange, "菜单胶囊颜色", onClick = { tintPicker = true }) {
+            Text(NavPrefs.tint.title, color = GD.text2, fontSize = 15.sp); Chevron()
+        }
+        Divider()
+        SettingRow(Icons.Filled.ViewSidebar, GD.settingOrange, "菜单栏位置") {
+            MenuValue(listOf("右下", "左下"), if (NavPrefs.left) 1 else 0) { NavPrefs.left = it == 1 }
+        }
+        Divider()
+        // 展开 / 直板机竖屏时右侧状态图标会压住下胶囊：往里收一点
+        SettingRow(Icons.Filled.FirstPage, GD.settingOrange, "下胶囊离边") {
+            Slider(
+                value = NavPrefs.extraInset, onValueChange = { NavPrefs.extraInset = it }, valueRange = 0f..60f, steps = 29,
+                colors = SliderDefaults.colors(thumbColor = GD.onMedia, activeTrackColor = GD.toggleOn, inactiveTrackColor = GD.surfaceHigh),
+                modifier = Modifier.width(120.dp).semantics { contentDescription = "下胶囊离边" },
+            )
+            Text("${NavPrefs.extraInset.toInt()}", color = GD.text2, fontSize = 15.sp, modifier = Modifier.width(26.dp))
+        }
+    }
+    Group("手势", footer = "上下滑切集，左右滑快进快退，长按 2 倍速，双击点赞，双指捏合切铺满，双指左滑详情、右滑返回。") {
+        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指上滑") {
+            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.up.ordinal) { NavPrefs.up = TwoFingerChoice.entries[it] }
+        }
+        Divider()
+        SettingRow(Icons.Filled.Swipe, GD.settingOrange, "双指下滑") {
+            MenuValue(TwoFingerChoice.entries.map { it.title }, NavPrefs.down.ordinal) { NavPrefs.down = TwoFingerChoice.entries[it] }
+        }
+        Divider()
+        SettingRow(Icons.AutoMirrored.Filled.HelpOutline, GD.settingOrange, "手势说明", onClick = { gestureGuide = true }) { Chevron() }
+    }
 
     // 菜单胶囊颜色（同 iOS DYNavTint：十五档，自定义填 #RRGGBB）
     if (tintPicker) AlertDialog(
@@ -384,6 +404,60 @@ fun SettingsScreen() {
     if (gestureGuide) Dialog(onDismissRequest = { gestureGuide = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         GestureGuideCard { gestureGuide = false }
     }
+}
+
+/** 设置 → 电视与壁纸 */
+@Composable
+private fun TvSettings() {
+    val nav = LocalNav.current
+    Group("电视") {
+        SettingRow(Icons.Filled.SettingsRemote, GD.settingBlue, "连接遥控器", "局域网连接果多 TV，手机当遥控器", onClick = { nav.remote() }) { Chevron() }
+        Divider()
+        SettingRow(Icons.Filled.InstallMobile, GD.settingBlue, "安装到电视", "手机直接给安卓电视装应用，不用电脑和 U 盘", onClick = { nav.tvInstall() }) { Chevron() }
+        Divider()
+        SettingRow(Icons.Filled.ConnectedTv, GD.settingBlue, "电视桌面", "给电视装 Aerial 桌面，随时能恢复", onClick = { nav.tvDesktop() }) { Chevron() }
+        Divider()
+        SettingRow(Icons.Filled.Wallpaper, GD.settingBlue, "电视壁纸", "把手机里的图片、视频传到 Aerial 桌面", onClick = { nav.tvWallpaper() }) { Chevron() }
+        Divider()
+        SettingRow(Icons.Filled.PhotoLibrary, GD.settingBlue, "壁纸广场", "大家分享的壁纸，能存到手机，也能传到电视", onClick = { nav.tvPlaza() }) { Chevron() }
+    }
+    Group("绑过的电视", footer = "在播放页「更多 → 投到电视」里连接果多 TV。移除后要重新连接才能再投。") {
+        val tvs = TvStore.devices
+        if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
+        tvs.forEachIndexed { i, tv ->
+            if (i > 0) Divider()
+            SettingRow(Icons.Filled.Tv, GD.settingBlue, tv.name) {
+                Text("移除", color = GD.accent, fontSize = 15.sp, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { TvStore.forget(tv) }.padding(vertical = 4.dp, horizontal = 4.dp))
+            }
+        }
+    }
+}
+
+/** 设置 → 反馈与通知 */
+@Composable
+private fun HelpSettings() {
+    val nav = LocalNav.current
+    Group("反馈与通知") {
+        SettingRow(Icons.Filled.Feedback, GD.settingBlue, "问题反馈", "遇到 Bug 或有建议，告诉我们", onClick = { nav.feedback() }) { Chevron() }
+        Divider()
+        SettingRow(Icons.Filled.Inbox, GD.settingBlue, "我的反馈", "查看处理进度和开发者回复", onClick = { nav.myFeedback() }) {
+            val unread = me.rrmm.guoduo.data.Feedback.unreadCount
+            if (unread > 0) Text("$unread", color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).padding(horizontal = 7.dp, vertical = 1.dp))
+            Chevron()
+        }
+        Divider()
+        SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "通知", "新功能、使用教程", onClick = { nav.notices() }) {
+            if (me.rrmm.guoduo.data.Notices.unread > 0) Box(Modifier.size(8.dp).background(GD.accent, RoundedCornerShape(4.dp)))
+            Chevron()
+        }
+    }
+}
+
+@Composable
+private fun UnreadBadge(count: Int) {
+    if (count > 0) Text("$count", color = GD.onMedia, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(GD.accent).padding(horizontal = 7.dp, vertical = 1.dp))
 }
 
 /** 一组：灰色小标题 + 圆角卡片 + 灰色说明 */

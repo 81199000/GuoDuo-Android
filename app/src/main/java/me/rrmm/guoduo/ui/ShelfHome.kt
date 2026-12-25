@@ -353,6 +353,9 @@ private object ShelfPreview {
     /** 盒面正在放第几集 */
     private var index = 0
 
+    /** 定时关闭到点：盒面片段也停掉，露出封面 */
+    init { me.rrmm.guoduo.player.SleepTimer.pauseShelf = { cancel() } }
+
     private var source: PlaySource? = null
     /** 这段是从播放页接回来的：画面本来就在放，淡入要快 */
     var relayed by mutableStateOf(false)
