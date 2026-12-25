@@ -288,7 +288,7 @@ fun SettingsScreen() {
                         Divider()
                         SettingRow(Icons.Filled.Wallpaper, GD.settingBlue, "电视壁纸", "把手机里的图片、视频传到 Aerial 桌面", onClick = { nav.tvWallpaper() }) { Chevron() }
                         Divider()
-                        SettingRow(Icons.Filled.PhotoLibrary, GD.settingBlue, "壁纸广场", "大家分享的电视壁纸，点一下传到电视", onClick = { nav.tvPlaza() }) { Chevron() }
+                        SettingRow(Icons.Filled.PhotoLibrary, GD.settingBlue, "壁纸广场", "大家分享的壁纸，能存到手机，也能传到电视", onClick = { nav.tvPlaza() }) { Chevron() }
                         Divider()
                         val tvs = TvStore.devices
                         if (tvs.isEmpty()) SettingRow(Icons.Filled.Tv, GD.settingBlue, "还没有绑定电视") { }
