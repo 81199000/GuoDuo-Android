@@ -1,5 +1,17 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.runtime.key
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.height
+import ink.pengfei.lvguo.net.Browse
+import ink.pengfei.lvguo.net.Session
 import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.data.RemoteTv
 import me.rrmm.guoduo.data.TvLink
@@ -173,61 +185,124 @@ fun SeriesPlayerScreen(route: Route.Player) {
 // MARK: 入口二：推荐流（上下滑换剧）
 
 object FeedModel {
-    val items = mutableStateListOf<PlayItem>()
+    /** 顶部频道（同 iOS）：服务端频道号；album = 系列剧推荐榜 */
+    val CHANNELS = listOf("45" to "关注", "album" to "合集", "36" to "漫剧", "39" to "真人剧", Browse.CH_RECOMMEND to "推荐")
+    var channel by mutableStateOf(App.prefs().getString("feed_channel", null)?.takeIf { c -> CHANNELS.any { it.first == c } } ?: Browse.CH_RECOMMEND)
+        private set
+    /** 换频道的代次：旧频道晚回来的数据直接丢，播放层也按它整个重建 */
+    var gen by mutableIntStateOf(0); private set
+    /** 每换一次频道就是一个新列表，正在退场的旧播放层还拿着旧的 */
+    var items by mutableStateOf(mutableStateListOf<PlayItem>()); private set
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     /** 离开推荐时停在哪一屏、播到哪 */
     var page = 0
     var positionMs = 0L
     private var offset = 0
+    private var session = ""
     private var more = true
 
+    fun pick(c: String) {
+        if (c == channel) return
+        channel = c
+        App.prefs().edit().putString("feed_channel", c).apply()
+        gen += 1
+        items = mutableStateListOf()
+        loading = false; error = null
+        page = 0; positionMs = 0L; offset = 0; session = ""; more = true
+    }
+
     suspend fun more() {
-        if (loading || !more) return
+        if (loading) return
+        // 空着的时候点重试：从头再拉
+        if (items.isEmpty()) { offset = 0; session = ""; more = true }
+        if (!more) return
+        val g = gen; val ch = channel; val list = items
         loading = true; error = null
         try {
-            val result = Api.feed(offset, first = items.isEmpty())
-            offset = result.next
-            val known = items.mapTo(HashSet()) { it.seriesId }
-            val fresh = result.items.filter { !it.seriesId.isNullOrEmpty() && known.add(it.seriesId) }.map {
-                PlayItem(it.seriesId, it.title ?: "", it.cover ?: "", 0, 1, it.firstVid, it.episodeCount, track = false, intro = it.intro ?: "")
+            // 一页里全是重复的就接着翻，最多翻几页
+            var tries = 0
+            while (more && tries++ < 4) {
+                val first = list.isEmpty() && tries == 1
+                val result = if (ch == "album") Api.rankIn("series_album", "series_album_hot_sc", offset, session) else Api.feed(ch, offset, first)
+                if (g != gen) return
+                val moved = result.next > offset
+                offset = result.next; session = result.session ?: ""
+                val known = list.mapTo(HashSet()) { it.seriesId }
+                val fresh = result.items.filter { !it.seriesId.isNullOrEmpty() && known.add(it.seriesId) }.map {
+                    PlayItem(it.seriesId, it.title ?: "", it.cover ?: "", 0, 1, it.firstVid, it.episodeCount, track = false, intro = it.intro ?: "")
+                }
+                list.addAll(fresh)
+                // 推荐流各频道靠服务端会话续页，next 可能一直是 0，不能拿它判断翻完；合集是榜单，按位置翻
+                more = if (ch == "album") result.more && moved else result.more || fresh.isNotEmpty()
+                if (fresh.isNotEmpty()) break
             }
-            items.addAll(fresh)
-            more = result.more || fresh.isNotEmpty()
-            if (items.isEmpty()) error = "推荐暂时是空的"
+            if (list.isEmpty()) error = emptyText(ch)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            error = e.readable()
+            if (g == gen) error = if (ch == "45" && !Session.loggedIn()) emptyText(ch) else e.readable()
         } finally {
-            loading = false
+            if (g == gen) loading = false
         }
     }
+
+    private fun emptyText(ch: String) = if (ch == "45") "关注的剧还没有更新，或需要先在「我的」登录红果账号" else "推荐暂时是空的"
 }
 
 @Composable
 fun FeedScreen(onBack: () -> Unit) {
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()
-    LaunchedEffect(Unit) { if (FeedModel.items.isEmpty()) FeedModel.more() }
+    val gen = FeedModel.gen
+    LaunchedEffect(gen) { if (FeedModel.items.isEmpty()) FeedModel.more() }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
+        val items = FeedModel.items
         when {
-            FeedModel.items.isNotEmpty() -> PlayerPager(
-                items = FeedModel.items,
-                startPage = FeedModel.page.coerceIn(0, FeedModel.items.lastIndex),
-                startMs = FeedModel.positionMs,
-                series = false,
-                onBack = onBack,
-                onDetail = { nav.open(SeriesRef(it.seriesId, it.title, it.cover)) },
-                onNearEnd = { scope.launch { FeedModel.more() } },
-                onPlayEpisode = { item, index -> nav.play(SeriesRef(item.seriesId, item.title, item.cover), index) },
-                onLeave = { page, position -> FeedModel.page = page; FeedModel.positionMs = position },
-            )
+            items.isNotEmpty() -> key(gen) {
+                PlayerPager(
+                    items = items,
+                    startPage = FeedModel.page.coerceIn(0, items.lastIndex),
+                    startMs = FeedModel.positionMs,
+                    series = false,
+                    onBack = onBack,
+                    onDetail = { nav.open(SeriesRef(it.seriesId, it.title, it.cover)) },
+                    onNearEnd = { scope.launch { FeedModel.more() } },
+                    onPlayEpisode = { item, index -> nav.play(SeriesRef(item.seriesId, item.title, item.cover), index) },
+                    // 换频道时旧播放层退场，别把它的页码记到新频道上
+                    onLeave = { page, position -> if (gen == FeedModel.gen) { FeedModel.page = page; FeedModel.positionMs = position } },
+                    topBar = { FeedChannels() },
+                )
+            }
             FeedModel.error != null -> {
                 ErrorBox(FeedModel.error ?: "") { scope.launch { FeedModel.more() } }
                 GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().then(SideSafe).padding(12.dp), onClick = onBack)
+                Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 15.dp)) { FeedChannels() }
             }
-            else -> Loading()
+            else -> {
+                Loading()
+                Box(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 3.dp)) { FeedChannels() }
+            }
+        }
+    }
+}
+
+/** 推荐页顶部频道（同 iOS）：选中的大一号、全白，其余六成白；每个字四周留够 44 高的点击区 */
+@Composable
+private fun FeedChannels() {
+    val shadow = Shadow(Color(0x80000000), Offset(0f, 1f), 3f)
+    Row(Modifier.selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
+        FeedModel.CHANNELS.forEach { (id, name) ->
+            val on = id == FeedModel.channel
+            Box(
+                Modifier.height(44.dp).selectable(selected = on, role = Role.Tab, interactionSource = remember { MutableInteractionSource() }, indication = null) { FeedModel.pick(id) }.padding(horizontal = 9.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    name, color = if (on) GD.onMedia else GD.onMedia.copy(alpha = 0.6f), maxLines = 1,
+                    style = TextStyle(fontSize = if (on) 17.sp else 15.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, shadow = shadow),
+                )
+            }
         }
     }
 }
@@ -467,6 +542,8 @@ fun PlayerPager(
     nextSeason: suspend (seriesId: String) -> Repo.Season? = { null },
     loadSeason: suspend (Repo.Season) -> List<PlayItem> = { emptyList() },
     onSeries: (List<PlayItem>) -> Unit = {},
+    /** 画面顶上正中的一排（推荐页的频道），跟菜单一起出、一起藏 */
+    topBar: (@Composable () -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val posture = LocalPosture.current
@@ -700,7 +777,7 @@ fun PlayerPager(
     // 选集：剧集页打开选集，推荐流里是「看全集」= 这部剧的详情（同 iOS openAllEpisodes）
     val episodes: () -> Unit = { ui.more = false; if (series) ui.episodes = true else detail() }
     val video: @Composable (Boolean) -> Unit = { console ->
-        VideoArea(items, pager, ui, series, console, onBack, detail, episodes)
+        VideoArea(items, pager, ui, series, console, onBack, detail, episodes, topBar)
     }
     val commentsPane: @Composable () -> Unit = {
         if (item != null) CommentPanel(item, holder.vid, fillsPane = true, atTop = !tabletop) { ui.comments = false }
@@ -784,7 +861,7 @@ fun PlayerPager(
 @Composable
 private fun VideoArea(
     items: List<PlayItem>, pager: PagerState, ui: PlayerUi, series: Boolean, console: Boolean,
-    onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit,
+    onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit, topBar: (@Composable () -> Unit)?,
 ) {
     val holder = ui.holder
     val chrome = !console && !(ui.clean && !holder.userPaused)
@@ -797,6 +874,9 @@ private fun VideoArea(
             }
         }
         AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onEpisodes) }
+        if (topBar != null) AnimatedVisibility(chrome && !holder.boost, Modifier.align(Alignment.TopCenter).then(SideSafe), enter = fadeIn(), exit = fadeOut()) {
+            Box(Modifier.statusBarsPadding().padding(top = 3.dp)) { topBar() }
+        }
         // 桌面姿态：暂停时左上角出剧名
         val current = holder.current
         if (console && !Pip.active && holder.userPaused && current != null) ConsoleTitle(current, holder)

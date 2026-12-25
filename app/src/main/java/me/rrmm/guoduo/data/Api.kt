@@ -112,8 +112,8 @@ object Api {
     suspend fun themePage(type: String, board: String, group: String, id: String, offset: Int, session: String): Browse.Result =
         io { Browse.categoryPage(type, board, JSONObject().put(group, id), offset, session) }
 
-    suspend fun feed(offset: Int, first: Boolean): Browse.Result =
-        io { Browse.forYou(Browse.CH_RECOMMEND, offset, first) }
+    suspend fun feed(channel: String, offset: Int, first: Boolean): Browse.Result =
+        io { Browse.forYou(channel, offset, first) }
 
     /** 离线模式先用下载时存的集列表；联网拉不到也退回它（坐飞机没网） */
     suspend fun detail(id: String): Repo.Detail = io {
