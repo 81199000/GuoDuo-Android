@@ -499,10 +499,11 @@ private object ShelfPreview {
 
 // MARK: - 首页
 
-/** 专辑架记着停在哪部、继续观看的顺序：进播放页 / 详情再退回来，盒子还停在原来那部，顺序不变（下次进来再按最近观看排） */
+/** 专辑架记着停在哪部：进播放页 / 详情再退回来还停在那部；继续观看按最近观看排，刚看的那部排到第一个，盒子跟过去 */
 private object ShelfMemory {
     var anchorId: String? = null
-    var order: List<String>? = null
+    /** 继续观看排第一的那部：退回来发现换了，就停到新的第一个 */
+    var first: String? = null
     /** 这次离开是进了播放页 / 详情（会退回来），不是换页 */
     var keep = false
 }
@@ -551,12 +552,7 @@ fun ShelfHome() {
             ShelfItem(s.ref(), s.intro ?: "", tags.joinToString(" · ").ifEmpty { if (s.episodeCount > 0) "共${s.episodeCount}集" else "" }, s.playCount, tags, episodes = if (tags.isEmpty()) 0 else s.episodeCount)
         }
     }
-    val items = itemsFor(category)?.let { list ->
-        if (category.kind != ShelfKind.Continue) return@let list
-        val order = ShelfMemory.order ?: list.map { it.id }.also { if (list.isNotEmpty()) ShelfMemory.order = it }
-        val rank = order.withIndex().associate { (i, id) -> id to i }
-        list.withIndex().sortedWith(compareBy({ rank[it.value.id] ?: -1 }, { it.index })).map { it.value }
-    }
+    val items = itemsFor(category)
     val count = items?.size ?: 0
     val selected = if (count == 0) 0 else position.value.roundToInt().coerceIn(0, count - 1)
     val current = items?.getOrNull(selected)
@@ -565,7 +561,7 @@ fun ShelfHome() {
     fun pick(id: String) {
         categoryId = id; prefs.edit().putString("shelf.category", id).apply()
         ShelfPreview.cancel()
-        ShelfMemory.anchorId = null; ShelfMemory.order = null
+        ShelfMemory.anchorId = null; ShelfMemory.first = null
         scope.launch { position.snapTo(0f) }
     }
     fun preloadHeads(all: Boolean) {
@@ -624,6 +620,10 @@ fun ShelfHome() {
     var restored by remember { mutableStateOf(ShelfMemory.anchorId == null) }
     LaunchedEffect(items?.map { it.id }) {
         val list = items ?: return@LaunchedEffect
+        if (category.kind == ShelfKind.Continue && list.isNotEmpty()) {
+            if (ShelfMemory.first != null && ShelfMemory.first != list[0].id) ShelfMemory.anchorId = list[0].id
+            ShelfMemory.first = list[0].id
+        }
         val a = ShelfMemory.anchorId
         val j = if (a == null) -1 else list.indexOfFirst { it.id == a }
         if (j >= 0 && !dragging && j != selected) position.snapTo(j.toFloat())
@@ -646,8 +646,6 @@ fun ShelfHome() {
             ShelfPreview.cancel()
             // 点进播放页时交出去的那台不能关；去别处就关掉没人接的
             if (!ShelfMemory.keep) PlayerRelay.drop()
-            // 换到别的页 / 退出：下次进来继续观看重新按最近观看排
-            if (!ShelfMemory.keep) ShelfMemory.order = null
         }
     }
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { ShelfPreview.background(); PlayerRelay.drop() }
