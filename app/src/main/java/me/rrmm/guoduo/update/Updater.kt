@@ -28,18 +28,21 @@ import java.net.URL
 import java.security.MessageDigest
 
 /**
- * 应用内更新：查官网清单 → 下载（断点续传 + SHA-256 校验）→ 交给系统安装器。
+ * 应用内更新：查 GitHub 最新 Release 里的清单 → 下载（断点续传 + SHA-256 校验）→ 交给系统安装器。
  * 流程和清单格式同果多 TV（ink.pengfei.lvguo.update），界面换成 Compose（见 UpdateUi.kt）。
  *
  * 更新是锦上添花：断网、清单异常、磁盘满都静默吞掉，不弹错、不挡界面；
  * 只有用户自己点「检查更新」才提示结果。播放中不自动弹，离开播放页再弹。
  */
 object Updater {
-    /** 发布清单：{version, versionCode, url, sha256, size, notes}，由 scripts/release_android.sh 写到官网下载域名 */
-    const val MANIFEST = "https://dl.oneduo.app/guoduo/android/latest.json"
+    /**
+     * 发布清单：{version, versionCode, url, sha256, size, notes}，由 scripts/release_android.sh 挂到 GitHub Release。
+     * 走的是附件直链，不占 GitHub 接口的次数限制。2.3.0 及更早的版本读 dl.oneduo.app，发版脚本两边都写
+     */
+    const val MANIFEST = "https://github.com/81199000/GuoDuo-Android/releases/latest/download/latest.json"
 
     /** 回到前台时自动检查的最短间隔 */
-    private const val CHECK_INTERVAL_MS = 60_000L
+    private const val CHECK_INTERVAL_MS = 10 * 60_000L
     private const val TAG = "GuoDuo"
     private const val MIME_APK = "application/vnd.android.package-archive"
     private val UA = "GuoDuo-Android/${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
@@ -174,7 +177,7 @@ object Updater {
                 }
             } else {
                 if (ok && phase != Phase.Downloading) { phase = Phase.Idle; info = null; ready = null }
-                if (manual) toast(app, if (ok) "已是最新版本" else "检查失败，请稍后重试")
+                if (manual) toast(app, if (ok) "已是最新版本" else "连不上 GitHub，稍后重试，或在「关于」点「历史版本」去网页下载")
             }
         }
     }
@@ -184,8 +187,8 @@ object Updater {
         // 每分钟一个新地址，绕过中间缓存
         val h = URL("$MANIFEST?t=${System.currentTimeMillis() / 60000}").openConnection() as HttpURLConnection
         try {
-            h.connectTimeout = 4_000
-            h.readTimeout = 6_000
+            h.connectTimeout = 10_000
+            h.readTimeout = 15_000
             h.setRequestProperty("User-Agent", UA)
             h.setRequestProperty("Accept", "application/json")
             h.setRequestProperty("Cache-Control", "no-cache")
@@ -237,7 +240,7 @@ object Updater {
                 phase = Phase.Available
                 val watching = prompt == Prompt.Progress
                 if (watching) prompt = Prompt.None
-                if (watching && !cancelled) toast(app, "下载失败，可在「设置 · 关于」重试")
+                if (watching && !cancelled) toast(app, "下载失败，可在「关于」重试，或点「历史版本」去 GitHub 下载")
             }
         }
     }
@@ -271,8 +274,8 @@ object Updater {
         if (have > i.size) { part.delete(); have = 0 }
         val h = URL(i.url).openConnection() as HttpURLConnection
         try {
-            h.connectTimeout = 4_000
-            h.readTimeout = 10_000
+            h.connectTimeout = 10_000
+            h.readTimeout = 20_000
             h.setRequestProperty("User-Agent", UA)
             if (have > 0) h.setRequestProperty("Range", "bytes=$have-")
             when (val code = h.responseCode) {

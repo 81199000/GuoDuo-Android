@@ -109,6 +109,7 @@ def main():
     ap.add_argument("apk")
     ap.add_argument("--source", help="对应源码包（git archive 出的 tar.gz）")
     ap.add_argument("--notes", default="")
+    ap.add_argument("--github-manifest", help="把下载地址指向 GitHub Release 的清单写到这个文件（发版脚本拿去挂附件）")
     a = ap.parse_args()
     apk = pathlib.Path(a.apk).resolve()
     if not apk.is_file():
@@ -162,6 +163,11 @@ def main():
         sys.exit("❌ 公网下载的安装包 SHA256 对不上")
     print(f"✅ {PUBLIC}/{PREFIX}/latest.json  → {ver}（{code}），安装包公网回读 SHA256 一致")
     print(f"   安装包 {manifest['url']}")
+
+    if a.github_manifest:
+        gh = dict(manifest, url=f"https://github.com/81199000/GuoDuo-Android/releases/download/v{ver}/guoduo-android-{ver}.apk")
+        gh.pop("source", None)
+        pathlib.Path(a.github_manifest).write_text(json.dumps(gh, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 if __name__ == "__main__":

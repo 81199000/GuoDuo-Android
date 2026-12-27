@@ -81,8 +81,8 @@ fun AboutScreen() {
                         Divider()
                         SettingRow(Icons.Filled.Code, GD.settingGray, "果多开源仓库", REPO, onClick = { openLink(context, "https://github.com/$REPO") }) { Out() }
                         Divider()
-                        SettingRow(Icons.Filled.Download, GD.settingGray, "这一版的源码", "跟安装包放在一起，点了用浏览器下载", onClick = {
-                            openLink(context, "https://dl.oneduo.app/guoduo/android/v${BuildConfig.VERSION_NAME}/guoduo-android-${BuildConfig.VERSION_NAME}-src.tar.gz")
+                        SettingRow(Icons.Filled.Download, GD.settingGray, "这一版的源码", "GitHub 上同版本的源码，点了用浏览器下载", onClick = {
+                            openLink(context, "https://github.com/$REPO/archive/refs/tags/v${BuildConfig.VERSION_NAME}.tar.gz")
                         }) { Out() }
                         Divider()
                         SettingRow(Icons.Filled.Memory, GD.settingGray, "取源核心", "hongguo-drama · GPL-3.0") {
