@@ -360,6 +360,8 @@ fun EpisodePane(
     val ink3 = if (glass) GD.onMedia.copy(alpha = 0.4f) else GD.text3
     val tile = if (glass) GD.onMedia.copy(alpha = 0.12f) else GD.surfaceHigh
     val total = if (series) items.size else item.total
+    var seen by remember(item.seriesId) { mutableStateOf<Set<Int>>(emptySet()) }
+    LaunchedEffect(item.key) { seen = Api.watchedEpisodes(item.seriesId) }
     val state = rememberLazyGridState()
     LaunchedEffect(item.key) { if (item.index in 0 until total) state.scrollToItem(item.index) }
     Column(
@@ -399,10 +401,11 @@ fun EpisodePane(
             items(total, key = { it }) { i ->
                 val number = if (series) items[i].number else i + 1
                 val on = i == item.index
+                val gray = !on && i in seen
                 Box(
                     Modifier.height(40.dp).clip(RoundedCornerShape(GD.radiusSmall)).background(if (on) GD.accent else tile).clickable { onPick(i) },
                     contentAlignment = Alignment.Center,
-                ) { Text("$number", color = if (on) GD.onMedia else ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
+                ) { Text("$number", color = if (on) GD.onMedia else if (gray) (if (glass) ink3 else GD.watchedText) else ink, fontSize = 15.sp, fontWeight = if (on) FontWeight.Bold else FontWeight.Normal) }
             }
         }
     }

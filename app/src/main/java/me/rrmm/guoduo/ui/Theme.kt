@@ -48,6 +48,8 @@ object GD {
     val surface: Color @Composable @ReadOnlyComposable get() = pick(0xFFFFFFFF, 0xFF1C1C1F)
     val surfaceHigh: Color @Composable @ReadOnlyComposable get() = pick(0xFFE6E6EB, 0xFF29292E)
     val accent = Color(0xFFED3B45)
+    /** 看过的集：浅灰，跟没看过的分得开 */
+    val watchedText: Color @Composable @ReadOnlyComposable get() = pick(0xFFADADAD, 0xFF7A7A7A)
     val text: Color @Composable @ReadOnlyComposable get() = pick(0xFF121212, 0xFFF5F5F5)
     val text2: Color @Composable @ReadOnlyComposable get() = pick(0xFF616161, 0xFF9E9E9E)
     val text3: Color @Composable @ReadOnlyComposable get() = pick(0xFF949494, 0xFF6B6B6B)

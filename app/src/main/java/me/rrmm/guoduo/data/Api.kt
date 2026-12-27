@@ -144,6 +144,7 @@ object Api {
         )
     }
 
+    suspend fun people(seriesId: String): Authors.People = io { if (OtherSources.`is`(seriesId)) Authors.People() else Authors.people(seriesId) }
     suspend fun authorProfile(id: String): Authors.Profile = io { Authors.profile(id) }
     suspend fun authorWorks(id: String, cursor: String): Authors.Works = io { Authors.works(id, cursor) }
     suspend fun followAuthor(id: String, follow: Boolean) = io { Authors.follow(id, follow) }
@@ -218,6 +219,8 @@ object Api {
     suspend fun history(): List<Store.Item> = io { Store.history() }
     suspend fun favorites(): List<Store.Item> = io { Store.favorites() }
     suspend fun watched(id: String): Store.Item? = io { Store.watched(id) }
+    /** 看过的集（从 0 数） */
+    suspend fun watchedEpisodes(id: String): Set<Int> = io { Store.watchedEpisodes(id) }
     suspend fun likes(): List<Store.Item> = io { Store.likes() }
 
     /** 这一集的弹幕，按出场时间排好。西饭 / 河马没有弹幕 */

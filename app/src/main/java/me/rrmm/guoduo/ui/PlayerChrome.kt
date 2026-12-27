@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.Sms
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -141,11 +142,11 @@ private fun RowScope.BarButton(icon: ImageVector, text: String, tint: Color, nam
 
 /** 底排上面的剧名、集数、简介（跟着这一屏一起滑走）。 */
 @Composable
-fun PageInfo(item: PlayItem, series: Boolean) {
+fun PageInfo(item: PlayItem, series: Boolean, onHeight: (Int) -> Unit = {}) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(
-            Modifier.align(Alignment.BottomStart).fillMaxWidth()
+            Modifier.align(Alignment.BottomStart).fillMaxWidth().onSizeChanged { onHeight(it.height) }
                 .padding(
                     start = if (NavPrefs.left) navReserve(true, insideSafe = true) else BottomBar.side,
                     end = if (NavPrefs.left) BottomBar.side else navReserve(false, insideSafe = true),

@@ -3,9 +3,16 @@ package me.rrmm.guoduo.ui
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.drawable.Drawable
+import android.text.SpannableStringBuilder
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.text.style.ImageSpan
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +29,7 @@ import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -72,6 +80,10 @@ object DanmakuPrefs {
     /** 整块下半屏能放的更多：简约 3 / 正常 5 / 密集 8 条（同 iOS HGConsoleDanmaku） */
     val CONSOLE_LANES = intArrayOf(3, 5, 8)
 }
+
+private val SIDE_MENU_BOTTOM = 150.dp
+/** 侧边气泡最快多久进一条：简约 / 正常 / 密集 */
+private val SIDE_INTERVALS = floatArrayOf(1.8f, 0.9f, 0.6f)
 
 /** 一段文字，或者一个表情图 */
 private class Seg(val text: String?, val icon: Drawable?, val width: Float)
@@ -166,13 +178,105 @@ private class DanmakuEngine {
     private companion object { const val MAX_DELAY = 3.0 }
 }
 
+/** 横屏看竖屏视频：弹幕放画面左边的空白处，一条一个气泡，新的从底部进来把旧的往上顶（同电视版 / iOS） */
+private class SideEngine {
+    private class Bubble(val layout: StaticLayout, val width: Float, val height: Float, val born: Float)
+    private var queue: List<Bullet> = emptyList()
+    private var cursor = 0
+    private val pending = ArrayList<Pair<Bullet, Float>>()
+    private val shown = ArrayList<Bubble>()                 // 旧的在前
+    private val lastShown = HashMap<String, Double>()
+    private var lastT = -1.0
+    /** 只在播放时走的时钟：暂停期间气泡不老化 */
+    private var life = 0f
+    private var lastEnter = -10f
+    private var push = 0f
+    private var lastNanos = 0L
+    private var textWidth = 0
+    private var textSize = 0f
+    private val bubble = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    fun load(items: List<Bullet>) { queue = items; lastT = -1.0; clear() }
+    fun clear() { pending.clear(); shown.clear(); lastShown.clear(); push = 0f; lastEnter = life - 10f; lastT = -1.0 }
+
+    fun draw(
+        canvas: android.graphics.Canvas, t: Double, playing: Boolean, left: Float, maxText: Int, top: Float, bottomEdge: Float,
+        interval: Float, dp: Float, paint: TextPaint, layout: (String, Int) -> StaticLayout,
+    ) {
+        if (maxText != textWidth || paint.textSize != textSize) { textWidth = maxText; textSize = paint.textSize; clear() }
+        if (lastT < 0 || t < lastT - 1.0 || t > lastT + 3.0) {
+            clear()
+            cursor = queue.indexOfFirst { it.offsetMs / 1000.0 >= t - 0.5 }.let { if (it < 0) queue.size else it }
+        }
+        lastT = t
+        val now = System.nanoTime()
+        val dt = if (playing && lastNanos > 0) ((now - lastNanos) / 1e9f).coerceIn(0f, 0.064f) else 0f
+        lastNanos = if (playing) now else 0L
+        life += dt
+        while (cursor < queue.size && queue[cursor].offsetMs / 1000.0 <= t) {
+            val d = queue[cursor++]
+            val at = d.offsetMs / 1000.0
+            val key = d.text.filterNot { it.isWhitespace() }.lowercase()
+            val last = lastShown[key]
+            if (key.isEmpty() || t - at > MAX_WAIT || (last != null && at - last < 10.0)) continue
+            lastShown[key] = at
+            pending.add(d to life)
+            if (pending.size > PENDING_CAP) pending.removeAt(0)
+        }
+        val padX = 10 * dp; val padY = 5 * dp; val gap = 7 * dp
+        pending.removeAll { life - it.second > MAX_WAIT }
+        if (playing && pending.isNotEmpty() && life - lastEnter >= interval) {
+            val l = layout(pending.removeAt(0).first.text, maxText)
+            var w = 1f
+            for (i in 0 until l.lineCount) w = maxOf(w, l.getLineWidth(i))
+            val b = Bubble(l, w + padX * 2, l.height + padY * 2, life)
+            shown.add(b); push += b.height + gap; lastEnter = life
+        }
+        push *= kotlin.math.exp(-dt / 0.09f)
+        if (push < 0.5f) push = 0f
+        var bottom = bottomEdge + push
+        val fade = 48 * dp
+        for (i in shown.indices.reversed()) {
+            val b = shown[i]
+            val y = bottom - b.height
+            val age = life - b.born
+            bottom = y - gap
+            if (y <= top || age >= LIFE) { shown.removeAt(i); continue }
+            val a = minOf((y - top) / fade, age / 0.22f, (LIFE - age) / 0.7f).coerceIn(0f, 1f)
+            if (a <= 0f) continue
+            val saved = canvas.saveLayerAlpha(left, y, left + b.width, y + b.height, (255 * a).toInt())
+            bubble.color = 0xE62C2C30.toInt()
+            canvas.drawRoundRect(left, y, left + b.width, y + b.height, 11 * dp, 11 * dp, bubble)
+            canvas.translate(left + padX, y + padY)
+            b.layout.draw(canvas)
+            canvas.restoreToCount(saved)
+        }
+    }
+
+    private companion object { const val MAX_WAIT = 5f; const val LIFE = 14f; const val PENDING_CAP = 8 }
+}
+
+/** 侧边气泡的正文：最多两行，表情记号换成图 */
+private fun sideLayout(raw: String, paint: TextPaint, width: Int, icon: (String) -> Drawable?): StaticLayout {
+    val text = SpannableStringBuilder(raw.trim().replace(Regex("\\s+"), " "))
+    val side = (paint.textSize * 1.15f).toInt()
+    for (m in Emoji.TOKEN.findAll(text.toString())) {
+        val d = icon(m.value)?.constantState?.newDrawable()?.mutate() ?: continue
+        d.setBounds(0, 0, side, side)
+        text.setSpan(ImageSpan(d, ImageSpan.ALIGN_BOTTOM), m.range.first, m.range.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+    return StaticLayout.Builder.obtain(text, 0, text.length, paint, width).setIncludePad(false).setLineSpacing(0f, 1.08f)
+        .setMaxLines(2).setEllipsize(TextUtils.TruncateAt.END).build()
+}
+
 /**
  * 弹幕层，盖在画面上、不接手势。区域同 iOS：默认在画面上三分之一（状态栏下面再让 64），
  * 选了「中部 / 底部」在上 88% 里排；桌面姿态（fullPane）整块上半屏都能排。沉浸式只藏菜单，弹幕照常。
  */
 @Composable
-fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false) {
+fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false, menu: Boolean = false, infoHeight: Int = 0) {
     val engine = remember(item.key) { DanmakuEngine() }
+    val side = remember(item.key) { SideEngine() }
     var count by remember(item.key) { mutableIntStateOf(0) }
     val vid = holder.vid
     val ready = holder.durationMs > 0
@@ -180,7 +284,7 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         if (vid.isNullOrEmpty() || !ready) return@LaunchedEffect
         val list = try { Api.danmaku(item.seriesId, vid, (holder.durationMs / 1000).toInt()) }
         catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
-        engine.load(list); count = list.size
+        engine.load(list); side.load(list); count = list.size
     }
     var frame by remember { mutableLongStateOf(0L) }
     // 只在有弹幕而且在播的时候跑帧；暂停时停帧，屏上的留在原地
@@ -193,6 +297,9 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
     val icon: (String) -> Drawable? = { token ->
         icons.getOrPut(token) { Emoji.IDS[token]?.let { id -> androidx.core.content.ContextCompat.getDrawable(context, id)?.mutate() } }
     }
+    // 菜单出来时气泡让到剧名上方；暂停时也要能挪，所以用动画值带着重画
+    val sideBottom by animateDpAsState(if (menu) maxOf(SIDE_MENU_BOTTOM, with(density) { infoHeight.toDp() } + 12.dp) else 24.dp, label = "side-danmaku")
+    val leftInset = WindowInsets.safeDrawing.getLeft(density, LocalLayoutDirection.current).toFloat()
     val topInset = WindowInsets.statusBars.getTop(density).toFloat()
     val fontSize = DanmakuPrefs.FONT_SIZES[DanmakuPrefs.font]
     val paint = remember(fontSize, density) {
@@ -203,9 +310,31 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
             setShadowLayer(with(density) { 1.5.dp.toPx() }, 0f, with(density) { 1.dp.toPx() }, 0xB3000000.toInt())
         }
     }
+    val sidePaint = remember(fontSize, density) {
+        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            textSize = with(density) { (fontSize - 2).sp.toPx() }
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }
+    }
     Canvas(modifier.fillMaxSize().alpha(DanmakuPrefs.OPACITY_VALUES[DanmakuPrefs.opacity]).semantics { contentDescription = "弹幕 $count 条" }) {
         if (frame < 0) return@Canvas
         val t = holder.player.currentPosition / 1000.0
+        // 横屏竖视频：左边空白放得下 6 个字就走侧边气泡，太窄照旧横飞
+        val aspect = holder.aspect
+        if (!console && !fullPane && size.width > size.height && aspect < 1f) {
+            val left = maxOf(leftInset, 12.dp.toPx())
+            val room = (size.width - size.height * aspect) / 2f - left - 12.dp.toPx() - 20.dp.toPx()
+            if (room >= sidePaint.textSize * 6f) {
+                engine.flying.clear()
+                drawIntoCanvas { c ->
+                    side.draw(c.nativeCanvas, t, holder.playing, left, room.toInt(), maxOf(size.height * 0.12f, topInset + 48.dp.toPx()),
+                        size.height - sideBottom.toPx(), SIDE_INTERVALS[DanmakuPrefs.density], 1.dp.toPx(), sidePaint) { s, w -> sideLayout(s, sidePaint, w, icon) }
+                }
+                return@Canvas
+            }
+        }
+        side.clear()
         val laneH = (fontSize + 15).dp.toPx()
         // console = 画在下半屏触控板上：从折痕下 8dp 起铺满（下面的常驻按钮由调用方让开）
         // 横屏时画面矮：竖屏那套「状态栏下再让 64、只用上三分之一」只剩 0～1 行，弹幕等于没了。横屏只让 16、用上半屏

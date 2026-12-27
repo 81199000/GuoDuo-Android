@@ -68,11 +68,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ink.pengfei.lvguo.model.Episode
+import ink.pengfei.lvguo.net.Authors
 import ink.pengfei.lvguo.net.Repo
+import ink.pengfei.lvguo.net.Session
 import ink.pengfei.lvguo.store.Store
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import me.rrmm.guoduo.data.Api
+import me.rrmm.guoduo.data.AuthorRef
 import me.rrmm.guoduo.data.SeriesRef
 import me.rrmm.guoduo.data.readable
 
@@ -99,12 +102,21 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
     var favorite by remember { mutableStateOf(false) }
     var attempt by remember { mutableIntStateOf(0) }
     var info by remember { mutableStateOf<SeriesInfo?>(null) }
+    var people by remember { mutableStateOf<Authors.People?>(null) }
+    var seen by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var seasons by remember { mutableStateOf(seasonSeed) }
     var reviews by remember { mutableStateOf<List<Review>>(emptyList()) }
     var reviewTotal by remember { mutableStateOf(0L) }
 
     // 补充信息 / 选季 / 剧评：各自独立，哪个失败都不影响主体（同 iOS loadExtras）
     LaunchedEffect(ref.id) { info = runCatching { Api.seriesInfo(ref.id) }.getOrNull() }
+    // 作者和演职员；登录 / 换号后重新核对关注状态
+    LaunchedEffect(ref.id, Session.generation()) {
+        try {
+            val p = people ?: Api.people(ref.id).also { people = it }
+            FollowStore.verify(listOfNotNull(p.author) + p.cast)
+        } catch (e: CancellationException) { throw e } catch (e: Throwable) { android.util.Log.w("GuoDuo", "演职员失败：${e.message}") }
+    }
     LaunchedEffect(ref.id) {
         if (seasons.isEmpty()) {
             for (n in 0 until 3) {
@@ -123,6 +135,7 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
         error = null
         try {
             watched = Api.watched(ref.id)
+            seen = Api.watchedEpisodes(ref.id)
             favorite = Api.isFavorite(ref.id)
             detail = Api.detail(ref.id)
         } catch (e: CancellationException) {
@@ -135,8 +148,8 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
     val loaded = detail
     val full = SeriesRef(ref.id, loaded?.title?.takeIf { it.isNotEmpty() } ?: ref.title, loaded?.cover?.takeIf { it.isNotEmpty() } ?: ref.cover)
     val play: (Int) -> Unit = { index ->
-        val seen = watched
-        nav.play(full, index, if (seen != null && seen.episodeIndex == index) seen.resumeMs() else 0L)
+        val last = watched
+        nav.play(full, index, if (last != null && last.episodeIndex == index) last.resumeMs() else 0L)
     }
     val toggleFavorite: () -> Unit = {
         scope.launch {
@@ -170,7 +183,7 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
                 first = {
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                         Header(full, loaded, watched, favorite, play, toggleFavorite)
-                        Extras(full, loaded.intro, info, seasons, reviews, reviewTotal, onSwitchSeason, pad = true)
+                        Extras(full, loaded.intro, info, people, seasons, reviews, reviewTotal, onSwitchSeason, pad = true)
                     }
                 },
                 second = {
@@ -180,7 +193,7 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize(),
-                    ) { episodes(loaded.episodes, watched?.episodeIndex ?: -1, play) }
+                    ) { episodes(loaded.episodes, watched?.episodeIndex ?: -1, seen, play) }
                 },
             )
             else -> LazyVerticalGrid(
@@ -194,30 +207,30 @@ private fun DetailBody(ref: SeriesRef, seasonSeed: List<Repo.Season>, onSwitchSe
                     // 网格自己有 16dp 边距，头部内部不再加
                     Column {
                         Header(full, loaded, watched, favorite, play, toggleFavorite, pad = false)
-                        Extras(full, loaded.intro, info, seasons, reviews, reviewTotal, onSwitchSeason, pad = false)
+                        Extras(full, loaded.intro, info, people, seasons, reviews, reviewTotal, onSwitchSeason, pad = false)
                         if (loaded.episodes.isNotEmpty()) Text("选集", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 4.dp, bottom = 2.dp))
                     }
                 }
-                episodes(loaded.episodes, watched?.episodeIndex ?: -1, play)
+                episodes(loaded.episodes, watched?.episodeIndex ?: -1, seen, play)
             }
         }
     }
 }
 
-private fun LazyGridScope.episodes(list: List<Episode>, current: Int, onPick: (Int) -> Unit) {
+private fun LazyGridScope.episodes(list: List<Episode>, current: Int, seen: Set<Int>, onPick: (Int) -> Unit) {
     if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
         Text("这部剧暂时没有可播放的分集", color = GD.text2, fontSize = 14.sp, modifier = Modifier.padding(vertical = 24.dp))
     }
-    itemsIndexed(list, key = { i, _ -> i }) { i, e -> EpisodeCell(e.index.takeIf { it > 0 } ?: (i + 1), i == current) { onPick(i) } }
+    itemsIndexed(list, key = { i, _ -> i }) { i, e -> EpisodeCell(e.index.takeIf { it > 0 } ?: (i + 1), i == current, i in seen) { onPick(i) } }
 }
 
 @Composable
-fun EpisodeCell(number: Int, selected: Boolean, onClick: () -> Unit) {
+fun EpisodeCell(number: Int, selected: Boolean, seen: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier.aspectRatio(1.25f).clip(RoundedCornerShape(GD.radiusSmall))
-            .background(if (selected) GD.accent else GD.surfaceHigh).clickable(onClick = onClick),
+            .background(if (selected) GD.accent else if (seen) GD.surface else GD.surfaceHigh).clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Text("$number", color = if (selected) GD.onMedia else GD.text, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
+    ) { Text("$number", color = if (selected) GD.onMedia else if (seen) GD.watchedText else GD.text, fontSize = 14.sp, fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal) }
 }
 
 @Composable
@@ -258,7 +271,7 @@ private fun bigCount(n: Long): String = when {
 /** 详情补充区，排序同 iOS：信息 → 选季 → 介绍 → 剧评（之后是选集） */
 @Composable
 private fun Extras(
-    ref: SeriesRef, intro: String, info: SeriesInfo?, seasons: List<Repo.Season>, reviews: List<Review>, reviewTotal: Long,
+    ref: SeriesRef, intro: String, info: SeriesInfo?, people: Authors.People?, seasons: List<Repo.Season>, reviews: List<Review>, reviewTotal: Long,
     onSwitchSeason: (SeriesRef, List<Repo.Season>) -> Unit, pad: Boolean,
 ) {
     val nav = LocalNav.current
@@ -273,20 +286,24 @@ private fun Extras(
                 if (info.badge.isNotEmpty()) Text(info.badge, color = GD.onMedia, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(GD.accent).padding(horizontal = 6.dp, vertical = 2.dp))
             }
-            info.author?.let { a ->
-                Row(
-                    Modifier.clip(RoundedCornerShape(50)).background(GD.surfaceHigh).clickable { nav.author(a) }.padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Cover(a.avatar, Modifier.size(26.dp).clip(CircleShape), requestWidthPx = 96)
-                    Spacer(Modifier.width(8.dp))
-                    Text(a.name, color = GD.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "作者主页", tint = GD.text3, modifier = Modifier.size(18.dp))
-                }
-            }
-            if (info.actors.isNotEmpty()) Text("演员：${info.actors}", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (info.original.isNotEmpty()) Text(info.original, color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        // 作者：点名字进主页，右边直接关注
+        val author = people?.author?.let { AuthorRef(it.id, it.name, it.avatar) } ?: info?.author
+        if (author != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(
+                Modifier.weight(1f, fill = false).clip(RoundedCornerShape(50)).background(GD.surfaceHigh).clickable { nav.author(author) }.padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Cover(author.avatar, Modifier.size(26.dp).clip(CircleShape), requestWidthPx = 96)
+                Spacer(Modifier.width(8.dp))
+                Text(author.name, color = GD.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "作者主页", tint = GD.text3, modifier = Modifier.size(18.dp))
+            }
+            FollowButton(author.id, author.name, FollowSize.Row)
+        }
+        if (!people?.cast.isNullOrEmpty()) CastRow(people!!.cast)
+        else if (info != null && info.actors.isNotEmpty()) Text("演员：${info.actors}", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         // 选季：原地切换；还没分集的季只标「待上线」
         if (seasons.size > 1) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("选季", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)

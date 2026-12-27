@@ -907,8 +907,9 @@ private fun VideoArea(
         VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), key = { items[it].key }, beyondViewportPageCount = 1, userScrollEnabled = !ui.twoFingers) { page ->
             val item = items[page]
             Box(Modifier.fillMaxSize()) {
-                VideoPage(item, ui, console, onBack, onDetail, onEpisodes)
-                AnimatedVisibility(chrome && (!ui.minimal || holder.userPaused), Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) }
+                var infoHeight by remember(item.key) { mutableIntStateOf(0) }   // 剧名区从屏幕底边算起有多高，侧边弹幕要让开
+                VideoPage(item, ui, console, infoHeight, onBack, onDetail, onEpisodes)
+                AnimatedVisibility(chrome && (!ui.minimal || holder.userPaused), Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) { infoHeight = it } }
             }
         }
         AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onEpisodes) }
@@ -941,7 +942,7 @@ private fun VideoArea(
 
 /** 一屏：画面（只有当前这一屏接播放器）+ 中间的状态。 */
 @Composable
-private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit) {
+private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight: Int, onBack: () -> Unit, onDetail: () -> Unit, onEpisodes: () -> Unit) {
     val holder = ui.holder
     val isCurrent = holder.current?.key == item.key
     val back by rememberUpdatedState(onBack)
@@ -996,7 +997,8 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, onBack: ()
             Image(remember(held) { held.image.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.requiredSize(w, h))
         } else if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
-        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console)
+        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console,
+            menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused), infoHeight = infoHeight)
         if (isCurrent) {
             val error = holder.error
             when {
