@@ -990,12 +990,20 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
         // 首帧出来之前垫封面，不闪黑。正在播的这一屏等 0.4 秒还没出画面才垫：预加载命中几十毫秒就出画面，不必闪一下封面
         var slow by remember(item.key, isCurrent) { mutableStateOf(!isCurrent) }
         if (isCurrent) LaunchedEffect(item.key) { delay(400); slow = true }
+        // 手滑翻过来的这一屏：翻页时垫着封面，停住后不能先撤掉再 0.4 秒后盖回来（中间露黑、封面闪两次），
+        // 要一直垫到首帧出来。首帧事件比画布真正显示早一两帧，晚一点再撤
+        val swiped = remember(item.key) { booleanArrayOf(!isCurrent) }
+        if (!isCurrent) swiped[0] = true
+        var coverUp by remember(item.key, isCurrent) { mutableStateOf(true) }
+        if (isCurrent) LaunchedEffect(holder.firstFrame) {
+            if (holder.firstFrame) { delay(COVER_DROP_MS); coverUp = false } else coverUp = true
+        }
         // 自动接下一集：换集前后两屏都盖上一集最后一帧，页码跳过去的那一下也看不到封面
         val held = holder.held?.takeIf { it.from == item.key || it.to == item.key }
         if (held != null) {
             val (w, h) = videoSize(held.aspect, ui.fill, maxWidth, maxHeight)
             Image(remember(held) { held.image.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.requiredSize(w, h))
-        } else if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
+        } else if (!isCurrent || (!holder.firstFrame && (slow || swiped[0])) || (swiped[0] && coverUp)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
         if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console,
             menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused),
@@ -1019,6 +1027,9 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
         }
     }
 }
+
+/** 首帧事件之后再撤封面的毫秒数，要比换集定住的画面撤得早（见 PlayerHolder.HELD_DROP_MS） */
+private const val COVER_DROP_MS = 40L
 
 /** 画面在这一屏里画多大：铺满只在画面和屏幕同为竖或同为横时生效 */
 private fun videoSize(ratio: Float, fill: Boolean, maxWidth: Dp, maxHeight: Dp): Pair<Dp, Dp> {
