@@ -111,7 +111,7 @@ fun RingAdjustScreen() {
     val auto = remember(screen, view.rootWindowInsets) { CameraCutout.find(view, density) }
     // 没手动调过：从自动认到的位置开始；认不到就从系统报的挖孔外框、再不行从屏顶正中开始
     val start = remember(screen, auto) {
-        val box = view.rootWindowInsets?.displayCutout?.boundingRects?.firstOrNull()
+        val box = if (android.os.Build.VERSION.SDK_INT >= 28) view.rootWindowInsets?.displayCutout?.boundingRects?.firstOrNull() else null
         val d = auto?.width() ?: (24 * density)
         val (x, y) = when {
             auto != null -> screen.toNatural(auto.centerX(), auto.centerY())

@@ -497,13 +497,14 @@ object CameraCutout {
     private var logged = ""
 
     fun find(view: android.view.View, dp: Float): RectF? {
-        val c = view.rootWindowInsets?.displayCutout
+        // 挖孔接口 Android 9 才有，更低版本直接当没有挖孔
+        val c = if (android.os.Build.VERSION.SDK_INT >= 28) view.rootWindowInsets?.displayCutout else null
         val path = if (c != null && android.os.Build.VERSION.SDK_INT >= 31) c.cutoutPath else null
         val w = view.rootView.width.toFloat(); val h = view.rootView.height.toFloat()
         val shapes = ArrayList<String>()
         val hit = path?.let { inPath(it, w, h, dp, shapes) }
         // 真机各家报法不一样，记下来，用户反馈的日志里能看到
-        val s = "挖孔 窗口${w.toInt()}x${h.toInt()} 密度$dp 轮廓$shapes 外框${c?.boundingRects?.map { it.toShortString() }} → ${hit?.toShortString() ?: "不画"}"
+        val s = "挖孔 窗口${w.toInt()}x${h.toInt()} 密度$dp 轮廓$shapes 外框${if (android.os.Build.VERSION.SDK_INT >= 28) c?.boundingRects?.map { it.toShortString() } else null} → ${hit?.toShortString() ?: "不画"}"
         if (s != logged) { logged = s; android.util.Log.i("GuoDuo", s) }
         return hit
     }
