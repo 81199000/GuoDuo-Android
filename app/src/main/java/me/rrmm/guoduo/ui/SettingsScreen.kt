@@ -321,7 +321,7 @@ private fun PlaybackSettings() {
 /** 设置 → 弹幕 */
 @Composable
 private fun DanmakuSettings() {
-    Group("弹幕", footer = "密度、透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
+    Group("弹幕", footer = "密度、不透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
         SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕") {
             Toggle("弹幕", DanmakuPrefs.on) { DanmakuPrefs.on = it }
         }
@@ -332,6 +332,10 @@ private fun DanmakuSettings() {
         Divider()
         SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
             MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
+        }
+        Divider()
+        SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "竖屏剧横着看") {
+            MenuValue(DanmakuPrefs.SIDES, DanmakuPrefs.side) { DanmakuPrefs.side = it }
         }
     }
 }

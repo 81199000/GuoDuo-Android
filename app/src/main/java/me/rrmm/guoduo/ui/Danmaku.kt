@@ -71,6 +71,10 @@ object DanmakuPrefs {
     var lines: Int get() = linesState.intValue; set(v) { linesState.intValue = v; save("dm_lines", v) }
     private val placeState = int("dm_place", 0, 2)
     var place: Int get() = placeState.intValue; set(v) { placeState.intValue = v; save("dm_place", v) }
+    /** 横屏看竖屏剧：0 = 左侧气泡（默认），1 = 照旧横飞 */
+    val SIDES = listOf("左侧", "横飞")
+    private val sideState = int("dm_side", 0, 1)
+    var side: Int get() = sideState.intValue; set(v) { sideState.intValue = v; save("dm_side", v) }
     /** 桌面姿态弹幕放哪：false = 影片区（上半屏），true = 触控板（下半屏）。同 iOS hg.danmaku.inConsole */
     val AREAS = listOf("影片区", "触控板")
     private val inConsoleState = mutableStateOf(App.prefs().getBoolean("dm_in_console", false))
@@ -308,7 +312,7 @@ private fun sideLayout(raw: String, paint: TextPaint, width: Int, icon: (String)
  * 选了「中部 / 底部」在上 88% 里排；桌面姿态（fullPane）整块上半屏都能排。沉浸式只藏菜单，弹幕照常。
  */
 @Composable
-fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false, menu: Boolean = false, infoHeight: Int = 0) {
+fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false, menu: Boolean = false, capsule: Boolean = false, infoHeight: Int = 0) {
     val engine = remember(item.key) { DanmakuEngine() }
     val side = remember(item.key) { SideEngine() }
     var count by remember(item.key) { mutableIntStateOf(0) }
@@ -335,6 +339,8 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
     // 菜单出来时气泡让到剧名上方；暂停时也要能挪，所以用动画值带着重画
     val sideBottom by animateDpAsState(if (menu) maxOf(SIDE_MENU_BOTTOM, with(density) { infoHeight.toDp() } + 12.dp) else 24.dp, label = "side-danmaku")
     val leftInset = WindowInsets.safeDrawing.getLeft(density, LocalLayoutDirection.current).toFloat()
+    // 菜单靠左时气泡让开那根胶囊。折行宽度一直按让开后的算：宽度一变气泡会全部清掉，菜单出来只能平移
+    val menuReserve = if (NavPrefs.left) with(density) { navReserve(true).toPx() } else 0f
     val topInset = WindowInsets.statusBars.getTop(density).toFloat()
     val fontSize = DanmakuPrefs.FONT_SIZES[DanmakuPrefs.font]
     val paint = remember(fontSize, density) {
@@ -358,9 +364,10 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         val t = if (running && frame > 0) clock.now(frame, playerT, player.playbackParameters.speed.toDouble()) else playerT
         // 横屏竖视频：左边空白放得下 6 个字就走侧边气泡，太窄照旧横飞
         val aspect = holder.aspect
-        if (!console && !fullPane && size.width > size.height && aspect < 1f) {
-            val left = maxOf(leftInset, 12.dp.toPx())
-            val room = (size.width - size.height * aspect) / 2f - left - 12.dp.toPx() - 20.dp.toPx()
+        if (DanmakuPrefs.side == 0 && !console && !fullPane && size.width > size.height && aspect < 1f) {
+            val edge = maxOf(leftInset, 12.dp.toPx())
+            val left = if (capsule) maxOf(edge, menuReserve) else edge
+            val room = (size.width - size.height * aspect) / 2f - maxOf(edge, menuReserve) - 12.dp.toPx() - 20.dp.toPx()
             if (room >= sidePaint.textSize * 6f) {
                 engine.flying.clear()
                 drawIntoCanvas { c ->

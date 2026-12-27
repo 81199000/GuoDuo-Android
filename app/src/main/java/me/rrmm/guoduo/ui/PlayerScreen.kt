@@ -998,7 +998,8 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
         } else if (!isCurrent || (!holder.firstFrame && slow)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
         if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console,
-            menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused), infoHeight = infoHeight)
+            menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused),
+            capsule = !console && !(ui.clean && !holder.userPaused), infoHeight = infoHeight)
         if (isCurrent) {
             val error = holder.error
             when {

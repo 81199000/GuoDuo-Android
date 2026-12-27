@@ -178,7 +178,7 @@ private fun SleepOptions(modifier: Modifier) {
 }
 
 /**
- * 弹幕选项：开关 + 密度 / 透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右。
+ * 弹幕选项：开关 + 密度 / 不透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右。
  * 每一行的各档平分这一行的宽度，面板再窄也不会伸出屏幕；够宽（每列放得下 5 档）才排两列，矮面板里也能一眼看全；还放不下就竖着滚。
  * console = 桌面姿态的触控板：多一行「位置 影片区 / 触控板」（同 iOS）。
  */
@@ -202,16 +202,17 @@ private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp, console: Boolean) 
             Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (console) OptionRow("位置", DanmakuPrefs.AREAS, if (DanmakuPrefs.inConsole) 1 else 0, on, Modifier.semantics { contentDescription = "弹幕位置" }) { v -> DanmakuPrefs.inConsole = v == 1 }
                 val density: @Composable (Modifier) -> Unit = { OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on, it) { v -> DanmakuPrefs.density = v } }
-                val opacity: @Composable (Modifier) -> Unit = { OptionRow("透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on, it) { v -> DanmakuPrefs.opacity = v } }
+                val opacity: @Composable (Modifier) -> Unit = { OptionRow("不透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on, it) { v -> DanmakuPrefs.opacity = v } }
                 val font: @Composable (Modifier) -> Unit = { OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on, it) { v -> DanmakuPrefs.font = v } }
                 val lines: @Composable (Modifier) -> Unit = { OptionRow("显示行数", DanmakuPrefs.LINES, DanmakuPrefs.lines, on, it) { v -> DanmakuPrefs.lines = v } }
                 val place: @Composable (Modifier) -> Unit = { OptionRow("显示位置", DanmakuPrefs.PLACES, DanmakuPrefs.place, on, it) { v -> DanmakuPrefs.place = v } }
+                val side: @Composable (Modifier) -> Unit = { OptionRow("竖屏剧横着看", DanmakuPrefs.SIDES, DanmakuPrefs.side, on, it) { v -> DanmakuPrefs.side = v } }
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { density(Modifier.weight(1f)); opacity(Modifier.weight(1f)) }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { font(Modifier.weight(1f)); lines(Modifier.weight(1f)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { place(Modifier.weight(1f)); Spacer(Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { place(Modifier.weight(1f)); side(Modifier.weight(1f)) }
                 } else {
-                    density(Modifier); opacity(Modifier); font(Modifier); lines(Modifier); place(Modifier)
+                    density(Modifier); opacity(Modifier); font(Modifier); lines(Modifier); place(Modifier); side(Modifier)
                 }
             }
         }
@@ -338,10 +339,11 @@ private fun MenuDanmaku() {
     }
     Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         MenuHint("密度"); MenuPills(DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on) { DanmakuPrefs.density = it }
-        MenuHint("透明度"); MenuPills(DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
+        MenuHint("不透明度"); MenuPills(DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
         MenuHint("字号"); MenuPills(DanmakuPrefs.FONTS, DanmakuPrefs.font, on) { DanmakuPrefs.font = it }
         MenuHint("显示行数"); MenuPills(DanmakuPrefs.LINES, DanmakuPrefs.lines, on) { DanmakuPrefs.lines = it }
         MenuHint("显示位置"); MenuPills(DanmakuPrefs.PLACES, DanmakuPrefs.place, on) { DanmakuPrefs.place = it }
+        MenuHint("竖屏剧横着看"); MenuPills(DanmakuPrefs.SIDES, DanmakuPrefs.side, on) { DanmakuPrefs.side = it }
     }
 }
 

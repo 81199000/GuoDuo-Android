@@ -104,9 +104,9 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun open(ref: SeriesRef) { if (ref.id.isNotEmpty()) stack.add(Route.Detail(ref)) }
     fun play(ref: SeriesRef, index: Int, positionMs: Long = 0) {
         if (ref.id.isEmpty()) return
-        // 播放页 → 详情 → 又点了一集：换掉原来那个播放页，返回时不用退两层
+        // 播放页 → 详情 → 又点了一集（在详情里换了季也算）：换掉原来那个播放页，返回时不用退两层
         val below = stack.getOrNull(stack.lastIndex - 1)
-        if (stack.lastOrNull() is Route.Detail && below is Route.Player && below.ref.id == ref.id) {
+        if (stack.lastOrNull() is Route.Detail && below is Route.Player) {
             stack.removeAt(stack.lastIndex); stack.removeAt(stack.lastIndex)
         }
         stack.add(Route.Player(ref, index, positionMs))
