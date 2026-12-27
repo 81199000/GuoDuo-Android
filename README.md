@@ -1,28 +1,25 @@
-<p align="center">
-  <img src="docs/brand/app-icon.png" width="128" alt="果多 icon">
-</p>
+<p align="center"><img src="docs/brand/app-icon.png" width="112" alt="果多 · 安卓版图标"></p>
 
 <h1 align="center">果多 · 安卓版</h1>
 
-<p align="center">原生 Jetpack Compose 的红果短剧客户端，一个安装包适配直板机、折叠屏和平板，还能和电视联动。开源免费，非官方。</p>
+<p align="center">红果短剧第三方客户端，原生 Jetpack Compose，一个安装包通用手机、折叠屏和平板。<br>开源免费，非官方。</p>
 
-[果多](https://github.com/81199000/GuoDuo) 的安卓手机版。红果短剧官方 App 在折叠屏内屏和平板上没有适配，所以做了果多。界面全部原生实现（Kotlin + Compose + Media3 硬件解码），首页、竖滑追剧、弹幕、环境光、折叠屏半折布局都照 iOS 版做；和 [果多 TV](https://github.com/81199000/GuoDuo-TV) 配合，手机看到一半能投到电视接着播。
+<p align="center"><a href="https://oneduo.app/android"><b>下载 APK</b></a> · <a href="#功能"><b>功能</b></a> · <a href="#常见问题"><b>常见问题</b></a></p>
 
-> ⭐ **点个 Star，再关注 [@81199000](https://github.com/81199000)，避免走失。** 官网 **[oneduo.app](https://oneduo.app)** 是长期固定入口，以后仓库再搬家也能从官网找到。
+<p align="center"><a href="https://github.com/81199000/GuoDuo-Android/releases"><img src="https://img.shields.io/github/v/release/81199000/GuoDuo-Android?label=%E7%89%88%E6%9C%AC" alt="最新版本"></a> <a href="LICENSE"><img src="https://img.shields.io/badge/%E8%AE%B8%E5%8F%AF-GPL--3.0-blue" alt="许可 GPL-3.0"></a></p>
 
-## 同系列项目
-
-- **[音多 YinDuo](https://github.com/81199000/YinDuo)**：音乐本无门户：多平台音乐聚合播放器，Metal 鱼池和歌词落水，iPhone 专用，适配折叠屏。
-- **[DouDuo](https://github.com/81199000/DouDuo)**：第三方抖音客户端，原生 SwiftUI，适配折叠屏内屏 / iPad，推荐、评论、私信、直播都能用。
-- **[GuoDuo](https://github.com/81199000/GuoDuo)**：红果短剧第三方客户端，原生播放，适配折叠屏 / iPad，和 GuoDuo TV 联动。
-- **[GuoDuo 安卓版](https://github.com/81199000/GuoDuo-Android)**（本项目）：GuoDuo 的安卓手机版，一个安装包适配直板机 / 折叠屏 / 平板，能投到 GuoDuo TV 接着看。
-- **[GuoDuo TV](https://github.com/81199000/GuoDuo-TV)**：GuoDuo 的安卓电视 / 投影仪版：遥控器刷剧，手机扫码当遥控器，和手机版互相接着看。
-- **[一键签 OneDuo](https://github.com/81199000/OneDuo)**：Windows / Mac 装机工具，用自己的 Apple ID 免费把上面这些 App 签名装到手机，到期自动续签、有新版自动更新。
-- 官网 **[oneduo.app](https://oneduo.app)**：所有项目的统一下载入口。
-
-<p align="center"><img src="docs/screenshots/home-shelf.jpg" width="360" alt="果多安卓版首页：专辑架"></p>
+<p align="center"><img src="docs/screenshots/home-shelf.jpg" width="320" alt="果多安卓版首页：专辑架"></p>
 
 ## 功能
+
+- 专辑架首页，看到哪接着放；也能换成奈飞式首页
+- 竖滑追剧，弹幕、分集评论、黑边环境光、画中画、听书模式
+- 登录红果账号后，推荐按你的账号来，并同步观看记录和收藏
+- 「更多 → 投到电视」：投到果多 TV，从同一集接着播
+- 折叠屏半折自动分屏，开合、旋转时播放不中断
+
+<details>
+<summary><b>完整功能列表</b></summary>
 
 **首页**
 - 专辑架（2.0 起默认）：一排影碟盒左右翻，停下就在盒面上静音放片段；底部胶囊切换继续观看 / 我的追剧 / 各榜单。盒面放到哪，点进去就从哪接着播；退出播放页，盒面从停下的地方接着放。
@@ -41,7 +38,7 @@
 - 清晰度：自动 / 1080P / 720P / 480P / 360P，这台设备播不了的档位自动降。
 - 黑边环境光：竖屏剧把画面边缘实时延展到两侧（关 / 亮 / 中 / 暗）。
 - 「更多」面板：选集、弹幕、倍速、清晰度、沉浸式、画中画、投到电视。
-- 弹幕：密度、透明度、字号、显示行数、显示位置都能调。
+- 弹幕：密度、不透明度、字号、显示行数、显示位置都能调。
 - 点赞、评论按钮显示这一集的点赞数和评论数；分集评论滑到底自动加载更多。
 - 听书模式：退出 App 后继续出声，通知栏和锁屏可以控制播放（默认关）。
 
@@ -77,6 +74,8 @@
 
 每个版本的改动见 [Releases](https://github.com/81199000/GuoDuo-Android/releases)，App 里「设置 → 检查更新」也会显示。
 
+</details>
+
 ## 下载安装
 
 支持 **Android 8.0 及以上**，一个安装包通用直板机、折叠屏和平板（64 位 / 32 位 ARM）。
@@ -99,7 +98,25 @@
 - **找不到电视**：手机和电视要连同一个 Wi‑Fi，电视上的果多 TV 要开着；也可以在「投到电视」里手动输入电视上显示的地址。
 - **西饭 / 河马的剧没有弹幕**：这两个片源本身没有弹幕。
 
-## 构建
+## 同系列项目
+
+| 项目 | 说明 | 平台 |
+| --- | --- | --- |
+| [一键签](https://github.com/81199000/OneDuo) | 把 App 免费装到 iPhone / iPad，到期自动续签 | Windows / Mac |
+| [抖多](https://github.com/81199000/DouDuo) | 第三方抖音客户端 | iPhone / iPad |
+| [抖多 TV](https://github.com/81199000/DouDuo-TV) | 用遥控器刷抖音 | 安卓电视 / 盒子 |
+| [果多](https://github.com/81199000/GuoDuo) | 红果短剧第三方客户端 | iPhone / iPad |
+| **果多安卓版**（本项目） | 红果短剧第三方客户端 | 安卓手机 / 折叠屏 / 平板 |
+| [果多 TV](https://github.com/81199000/GuoDuo-TV) | 用遥控器看红果短剧 | 安卓电视 / 盒子 / 投影仪 |
+| [音多](https://github.com/81199000/YinDuo) | 多平台音乐聚合播放器 | iPhone / Mac |
+| [音多安卓版](https://github.com/81199000/YinDuo-Android) | 多平台音乐聚合播放器，目前需要自己构建 | 安卓手机 / 折叠屏 |
+
+所有安装包都在官网 **[oneduo.app](https://oneduo.app)**，这是长期固定入口。觉得好用，欢迎点个 Star。
+
+## 开发
+
+<details>
+<summary><b>构建</b></summary>
 
 需要 JDK 17 以上（Android Studio 自带的即可）和 Android SDK 36。
 
@@ -110,12 +127,17 @@ git clone https://github.com/81199000/GuoDuo-Android.git && cd GuoDuo-Android
 
 产物在 `app/build/outputs/apk/debug/app-debug.apk`。播放核心 `liblvguo_core.so` 已随仓库提供；想自己从源码编，见 `scripts/build_core.sh`（需要 Rust 和 Android NDK）。
 
-## 目录结构
+</details>
+
+<details>
+<summary><b>目录结构</b></summary>
 
 - `app/src/main/java/me/rrmm/guoduo/`：手机界面（Kotlin、Compose），`ui/Posture.kt` 是窗口和折痕判断
 - `app/src/main/java/ink/pengfei/lvguo/`：从果多 TV 原样搬来的取源、账号、存储代码
 - `app/src/main/jniLibs/`：播放核心 `liblvguo_core.so`（arm64-v8a / armeabi-v7a）
 - `core/`、`scripts/build_core.sh`：播放核心的上游提交号、本地补丁和编译脚本
+
+</details>
 
 ## 免责声明
 
