@@ -273,6 +273,17 @@ private fun Extras(
                 if (info.badge.isNotEmpty()) Text(info.badge, color = GD.onMedia, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(GD.accent).padding(horizontal = 6.dp, vertical = 2.dp))
             }
+            info.author?.let { a ->
+                Row(
+                    Modifier.clip(RoundedCornerShape(50)).background(GD.surfaceHigh).clickable { nav.author(a) }.padding(start = 5.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Cover(a.avatar, Modifier.size(26.dp).clip(CircleShape), requestWidthPx = 96)
+                    Spacer(Modifier.width(8.dp))
+                    Text(a.name, color = GD.text, fontSize = 13.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "作者主页", tint = GD.text3, modifier = Modifier.size(18.dp))
+                }
+            }
             if (info.actors.isNotEmpty()) Text("演员：${info.actors}", color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (info.original.isNotEmpty()) Text(info.original, color = GD.text3, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }

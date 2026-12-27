@@ -123,7 +123,7 @@ fun BoardScreen(route: Route.Board) {
 
 /** 网格里的海报：宽度跟格子走，3:4 */
 @Composable
-private fun BoxWithPoster(series: Series, onClick: () -> Unit) {
+internal fun BoxWithPoster(series: Series, onClick: () -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().aspectRatio(3f / 4f)) {
         Poster(series.cover, series.title ?: "", maxWidth, onClick = onClick)
     }

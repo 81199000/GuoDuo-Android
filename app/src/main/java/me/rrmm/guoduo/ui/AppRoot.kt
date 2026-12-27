@@ -66,6 +66,8 @@ sealed interface Route {
     data class FeedbackDetail(val id: String) : Route
     /** 整部剧的剧评（同 iOS HGReviewsScreen） */
     data class Reviews(val id: String, val title: String) : Route
+    /** 作者（出品方）主页 */
+    data class Author(val ref: me.rrmm.guoduo.data.AuthorRef) : Route
     data object Offline : Route
     data object Remote : Route
     data object Storage : Route
@@ -120,6 +122,11 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun myFeedback() { if (stack.lastOrNull() != Route.MyFeedback) stack.add(Route.MyFeedback) }
     fun feedbackDetail(id: String) { stack.add(Route.FeedbackDetail(id)) }
     fun reviews(id: String, title: String) { stack.add(Route.Reviews(id, title)) }
+    /** 本来就是从这位作者的主页点进详情的，直接退回去，不重复叠一层 */
+    fun author(ref: me.rrmm.guoduo.data.AuthorRef) {
+        val below = stack.getOrNull(stack.lastIndex - 1)
+        if (below is Route.Author && below.ref.id == ref.id) back() else once(Route.Author(ref))
+    }
     fun offline() { if (stack.lastOrNull() != Route.Offline) stack.add(Route.Offline) }
     fun remote() { if (stack.lastOrNull() != Route.Remote) stack.add(Route.Remote) }
     fun storage() { if (stack.lastOrNull() != Route.Storage) stack.add(Route.Storage) }
@@ -215,6 +222,7 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         Route.MyFeedback -> MyFeedbackScreen()
                         is Route.FeedbackDetail -> FeedbackDetailScreen(top.id)
                         is Route.Reviews -> ReviewsScreen(top.id, top.title)
+                        is Route.Author -> AuthorScreen(top.ref)
                         Route.Offline -> OfflineScreen()
                         Route.Remote -> RemoteScreen()
                         Route.Storage -> StorageScreen()

@@ -6,6 +6,7 @@ import org.json.JSONObject
 import ink.pengfei.lvguo.media.PlaybackCompatibility
 import ink.pengfei.lvguo.media.VideoDecoderSupport
 import ink.pengfei.lvguo.model.Series
+import ink.pengfei.lvguo.net.Authors
 import ink.pengfei.lvguo.net.Browse
 import ink.pengfei.lvguo.net.OtherSources
 import ink.pengfei.lvguo.net.OnlineSearch
@@ -43,7 +44,10 @@ data class PlaySource(val url: String, val vid: String, val definition: String, 
 
 data class Comment(val id: String, val user: String, val avatar: String, val text: String, val likes: Long)
 data class CommentPage(val items: List<Comment>, val total: Long, val next: String, val more: Boolean)
-data class SeriesInfo(val heat: String, val plays: Long, val followers: Long, val badge: String, val rating: String, val status: String, val actors: String, val original: String)
+data class SeriesInfo(val heat: String, val plays: Long, val followers: Long, val badge: String, val rating: String, val status: String, val actors: String, val original: String, val author: AuthorRef? = null)
+
+/** 作者 = 红果资料里的出品方 */
+data class AuthorRef(val id: String, val name: String, val avatar: String)
 data class Review(val id: String, val user: String, val avatar: String, val text: String, val likes: Long, val score: Int)
 data class ReviewPage(val items: List<Review>, val total: Long, val next: String, val more: Boolean)
 
@@ -126,15 +130,23 @@ object Api {
     suspend fun seriesInfo(id: String): SeriesInfo = io {
         val d = CoreBridge.call("detail", JSONObject().put("id", id)).optJSONObject("detail") ?: JSONObject()
         val cast = d.optJSONArray("cast")
-        val names = (0 until (cast?.length() ?: 0)).mapNotNull { cast?.optJSONObject(it)?.optString("name")?.trim()?.takeIf { n -> n.isNotEmpty() } }
+        val people = (0 until (cast?.length() ?: 0)).mapNotNull { cast?.optJSONObject(it) }
+        val author = people.firstOrNull { it.optString("role").contains("出品") && it.optString("userId").isNotEmpty() && it.optString("name").isNotEmpty() }
+            ?.let { AuthorRef(it.optString("userId"), it.optString("name"), it.optString("avatar")) }
+        // 出品方不算演员
+        val names = people.filter { !it.optString("role").contains("出品") }.mapNotNull { it.optString("name").trim().takeIf { n -> n.isNotEmpty() } }
         val actors = d.optJSONArray("actors")
         val fallback = (0 until (actors?.length() ?: 0)).mapNotNull { actors?.optString(it)?.trim()?.takeIf { n -> n.isNotEmpty() && !n.endsWith("出品") } }
         SeriesInfo(
             heat = d.optString("heat"), plays = d.optLong("plays"), followers = d.optLong("follows"),
             badge = d.optString("tag"), rating = d.optString("rating"), status = d.optString("statusText"),
-            actors = names.ifEmpty { fallback }.joinToString(" / "), original = d.optString("originalBook"),
+            actors = names.ifEmpty { fallback }.joinToString(" / "), original = d.optString("originalBook"), author = author,
         )
     }
+
+    suspend fun authorProfile(id: String): Authors.Profile = io { Authors.profile(id) }
+    suspend fun authorWorks(id: String, cursor: String): Authors.Works = io { Authors.works(id, cursor) }
+    suspend fun followAuthor(id: String, follow: Boolean) = io { Authors.follow(id, follow) }
 
     /** 整部剧的剧评（带评分），同 iOS 详情页「剧评」：核心 comments 不带 vid 就是整部剧的 */
     suspend fun reviews(id: String, cursor: String): ReviewPage = io {
