@@ -93,6 +93,40 @@ private class Flying(val segs: List<Seg>, val width: Float, val lane: Int, val b
     fun x(t: Double): Float = screen - ((t - born) * speed).toFloat()
 }
 
+/**
+ * 弹幕用的平滑时钟（同 iOS DYDanmakuClock）。播放器的 currentPosition 由播放线程大约每 10ms 刷新一次、间隔还会抖，
+ * 高刷屏上逐帧直接读它，有的帧没动、有的帧走两步，弹幕就一阵卡一阵顺。
+ * 改成按屏幕帧时间往前推，每 0.25 秒和播放器对一次：偏差小就用 ±8% 的速率慢慢追平，偏差大（跳转、换速）才直接对齐。
+ */
+private class DanmakuClock {
+    private var anchorT = 0.0
+    private var anchorNs = 0L
+    private var rate = 1.0
+    private var slew = 0.0
+    private var started = false
+
+    fun reset() { started = false }
+
+    private fun predict(frameNs: Long) = anchorT + (frameNs - anchorNs) / 1e9 * rate * (1 + slew)
+
+    fun now(frameNs: Long, playerT: Double, speed: Double): Double {
+        if (!started || speed != rate || frameNs < anchorNs) {
+            anchorT = playerT; anchorNs = frameNs; rate = speed; slew = 0.0; started = true
+            return playerT
+        }
+        if (frameNs - anchorNs < SYNC_NS) return predict(frameNs)
+        val predicted = predict(frameNs)
+        val err = playerT - predicted
+        anchorNs = frameNs
+        if (kotlin.math.abs(err) > HARD_LIMIT) { anchorT = playerT; slew = 0.0; return playerT }
+        anchorT = predicted
+        slew = (err / maxOf(rate, 0.25)).coerceIn(-0.08, 0.08)
+        return predicted
+    }
+
+    private companion object { const val SYNC_NS = 250_000_000L; const val HARD_LIMIT = 0.35 }
+}
+
 /** 排轨道的算法同 iOS DYDanmakuEngine：到点出场、每秒限量、10 秒内同内容去重、不追尾 */
 private class DanmakuEngine {
     private var queue: List<Bullet> = emptyList()
@@ -287,9 +321,10 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         engine.load(list); side.load(list); count = list.size
     }
     var frame by remember { mutableLongStateOf(0L) }
+    val clock = remember(item.key) { DanmakuClock() }
     // 只在有弹幕而且在播的时候跑帧；暂停时停帧，屏上的留在原地
     val running = count > 0 && holder.playing
-    LaunchedEffect(running) { if (running) while (true) withFrameNanos { frame = it } }
+    LaunchedEffect(running) { clock.reset(); if (running) while (true) withFrameNanos { frame = it } }
 
     val density = LocalDensity.current
     val context = LocalContext.current
@@ -318,8 +353,9 @@ fun DanmakuLayer(holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifi
         }
     }
     Canvas(modifier.fillMaxSize().alpha(DanmakuPrefs.OPACITY_VALUES[DanmakuPrefs.opacity]).semantics { contentDescription = "弹幕 $count 条" }) {
-        if (frame < 0) return@Canvas
-        val t = holder.player.currentPosition / 1000.0
+        val player = holder.player
+        val playerT = player.currentPosition / 1000.0
+        val t = if (running && frame > 0) clock.now(frame, playerT, player.playbackParameters.speed.toDouble()) else playerT
         // 横屏竖视频：左边空白放得下 6 个字就走侧边气泡，太窄照旧横飞
         val aspect = holder.aspect
         if (!console && !fullPane && size.width > size.height && aspect < 1f) {
