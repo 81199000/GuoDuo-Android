@@ -95,6 +95,7 @@ object SearchModel {
 
     private fun saveHistory() { App.prefs().edit().putString(HISTORY_KEY, org.json.JSONArray(history.toList()).toString()).apply() }
     private fun remember(word: String) {
+        if (word.contains("://")) return   // 没认出来的链接不记
         history.remove(word); history.add(0, word)
         while (history.size > 12) history.removeAt(history.size - 1)
         saveHistory()
@@ -150,7 +151,15 @@ fun SearchScreen() {
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
-    val submit: (String) -> Unit = { word -> keyboard?.hide(); focus.clearFocus(); scope.launch { SearchModel.search(word) } }
+    val submit: (String) -> Unit = { word ->
+        keyboard?.hide(); focus.clearFocus()
+        scope.launch {
+            // 粘的是红果分享链接 / 口令：直接打开那部剧，认不出来再当普通词搜（同 iOS）
+            val q = word.trim()
+            val shared = if (q.contains("http") || q.contains("hongguo") || q.contains("红果")) Api.resolveShare(q) else null
+            if (shared != null) { SearchModel.clear(); nav.open(shared) } else SearchModel.search(word)
+        }
+    }
     val model = SearchModel
     val home = HomeModel
 
@@ -170,7 +179,7 @@ fun SearchScreen() {
         ) {
             Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text3, modifier = Modifier.size(20.dp))
             Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
-                if (model.text.isEmpty()) Text("剧名 / 演员 / 题材", color = GD.text3, fontSize = 16.sp, maxLines = 1)
+                if (model.text.isEmpty()) Text("剧名 / 演员 / 题材 / 分享链接", color = GD.text3, fontSize = 16.sp, maxLines = 1)
                 BasicTextField(
                     value = model.text, onValueChange = { model.text = it }, singleLine = true,
                     textStyle = TextStyle(color = GD.text, fontSize = 16.sp), cursorBrush = SolidColor(GD.accent),

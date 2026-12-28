@@ -175,6 +175,14 @@ object Api {
 
     suspend fun search(query: String, page: Int): OnlineSearch.Page = io { OnlineSearch.page(query, page) }
 
+    /** 粘进来的红果分享链接 / 整段分享口令 → 那部剧。认不出来返回 null */
+    suspend fun resolveShare(text: String): SeriesRef? = io {
+        val id = try { CoreBridge.call("share.resolve", JSONObject().put("q", text)).optString("bookId") } catch (_: Throwable) { "" }
+        if (id.isEmpty()) return@io null
+        val d = try { Repo.detail(id) } catch (_: Throwable) { null }
+        SeriesRef(id, d?.title ?: "", d?.cover ?: "")
+    }
+
     /** 在西饭 / 河马里搜（不走取源核心） */
     suspend fun sourceSearch(source: String, query: String, page: Int): OtherSources.Page =
         withContext(Dispatchers.IO) { OtherSources.search(source, query, page) }
