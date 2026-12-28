@@ -20,6 +20,9 @@ import java.io.IOException
 data class SeriesRef(val id: String, val title: String, val cover: String)
 
 fun Series.ref() = SeriesRef(seriesId ?: "", title ?: "", cover ?: "")
+
+/** 搜索联想的一行。series 不为空 = 这个词就是一部剧的名字，点了直接进详情 */
+data class Suggestion(val word: String, val series: SeriesRef? = null, val episodes: Int = 0)
 fun Store.Item.ref() = SeriesRef(seriesId ?: "", title ?: "", cover ?: "")
 
 /** 播放页 / 推荐流里的一屏。vid 为空时起播前再查详情补上。 */
@@ -171,7 +174,33 @@ object Api {
         Pair(e?.likes?.takeIf { it >= 0 }, e?.comments?.takeIf { it >= 0 })
     }
 
-    suspend fun suggest(query: String): List<String> = io { OnlineSearch.suggest(query) }
+    /** 联想词；其中正好是剧名的那几条带上封面和集数 */
+    suspend fun suggest(query: String): List<Suggestion> = io {
+        val q = query.trim()
+        if (q.isEmpty()) return@io emptyList()
+        val data = CoreBridge.call("suggest", JSONObject().put("q", q))
+        val byTitle = LinkedHashMap<String, Suggestion>()
+        data.optJSONArray("series")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id"); val title = o.optString("title").trim()
+                if (id.isEmpty() || title.isEmpty() || byTitle.containsKey(title)) continue
+                byTitle[title] = Suggestion(title, SeriesRef(id, title, o.optString("cover")), o.optInt("episodes"))
+            }
+        }
+        val out = ArrayList<Suggestion>()
+        val seen = HashSet<String>()
+        data.optJSONArray("items")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val w = arr.optString(i).trim()
+                if (w.isEmpty() || !seen.add(w)) continue
+                out.add(byTitle[w] ?: Suggestion(w))
+            }
+        }
+        // 只在剧那一路里出现的也补上，排在词后面
+        for ((title, s) in byTitle) if (seen.add(title)) out.add(s)
+        out
+    }
 
     suspend fun search(query: String, page: Int): OnlineSearch.Page = io { OnlineSearch.page(query, page) }
 

@@ -69,6 +69,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.rrmm.guoduo.data.Api
+import me.rrmm.guoduo.data.Suggestion
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.data.ref
 
@@ -77,7 +80,7 @@ object SearchModel {
     /** 已经搜出结果的那个词；空 = 还没搜 */
     var query by mutableStateOf("")
     val results = mutableStateListOf<Series>()
-    var suggestions by mutableStateOf<List<String>>(emptyList())
+    var suggestions by mutableStateOf<List<Suggestion>>(emptyList())
     var loading by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
     /** 搜哪个片源：空 = 红果，另外是西饭 / 河马 */
@@ -175,7 +178,7 @@ fun SearchScreen() {
         val typed = model.text.trim()
         if (model.source.isNotEmpty() || typed.isEmpty() || typed == model.query) { model.suggestions = emptyList(); return@LaunchedEffect }
         delay(250)
-        model.suggestions = try { Api.suggest(typed).filter { it != "热搜" } } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
+        model.suggestions = try { Api.suggest(typed).filter { it.word != "热搜" } } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
     }
     LaunchedEffect(Unit) { home.load("all", "ranklist_hot_search_sc"); home.load("all", "ranklist_hot_sc") }
 
@@ -213,10 +216,27 @@ fun SearchScreen() {
         }
         when {
             model.suggestions.isNotEmpty() && model.text.trim() != model.query -> LazyColumn(Modifier.fillMaxSize()) {
-                items(model.suggestions) { word ->
-                    Row(Modifier.fillMaxWidth().clickable { submit(word) }.padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp))
-                        Text(word, color = GD.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                items(model.suggestions) { item ->
+                    val series = item.series
+                    if (series == null) {
+                        Row(Modifier.fillMaxWidth().clickable { submit(item.word) }.padding(horizontal = 20.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            // 跟带封面的行左边对齐：图标占封面那么宽
+                            Box(Modifier.width(38.dp), contentAlignment = Alignment.Center) { Icon(Icons.Filled.Search, contentDescription = null, tint = GD.text3, modifier = Modifier.size(18.dp)) }
+                            Text(item.word, color = GD.text, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    } else {
+                        // 这个词就是一部剧：带封面和集数，点了直接进详情，不用再从结果里找一遍
+                        Row(
+                            Modifier.fillMaxWidth().clickable { keyboard?.hide(); focus.clearFocus(); nav.open(series) }.padding(horizontal = 20.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Cover(series.cover, Modifier.size(38.dp, 50.dp).clip(RoundedCornerShape(5.dp)), requestWidthPx = 160)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(item.word, color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(if (item.episodes > 0) "共 ${item.episodes} 集" else "短剧", color = GD.text3, fontSize = 12.sp, maxLines = 1)
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = GD.text3, modifier = Modifier.size(20.dp))
+                        }
                     }
                 }
             }
