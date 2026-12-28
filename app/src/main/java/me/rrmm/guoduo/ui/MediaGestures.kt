@@ -10,6 +10,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalView
+import android.view.HapticFeedbackConstants
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -25,6 +27,7 @@ enum class Swipe { Left, Right, Up, Down }
  * 播放画面和半折叠触控板共用的一套手势，数值照 iOS 版（PlayerGestureView / HGTrackpadSurface）：
  * 长按 0.3 秒进 2 倍速，按住上下滑过 50 锁定 / 解锁；双指滑 56 起算、主方向要比另一方向大三成；
  * 双指间距变到 0.94 以下 / 1.06 以上算捏合（只切铺满 / 完整画面，画面不跟手缩放）。
+ * 每个手势认出来的那一下给一次轻震（进倍速、双击、双指滑、捏合、双指双击），锁定 / 解锁倍速震得重一点。
  */
 class MediaGestures(
     /** 触控板：单击马上生效（双击时由调用方撤回）；画面上：等一下确认不是双击 */
@@ -61,10 +64,12 @@ private fun span(points: List<PointerInputChange>): Float = (points[0].position 
 @Composable
 fun Modifier.mediaGestures(gestures: () -> MediaGestures): Modifier {
     val latest by rememberUpdatedState(gestures)
-    return pointerInput(Unit) { detect { latest() } }
+    val view = LocalView.current
+    // 轻震：手势认出来的那一下；重一点：锁定 / 解锁倍速。跟随系统「触摸反馈」开关
+    return pointerInput(Unit) { detect({ latest() }) { strong -> view.performHapticFeedback(if (strong) HapticFeedbackConstants.LONG_PRESS else HapticFeedbackConstants.KEYBOARD_TAP) } }
 }
 
-private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
+private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures, buzz: (strong: Boolean) -> Unit) {
     val holdMs = 300L
     val swipeMin = 56.dp.toPx()
     val lockMin = 50.dp.toPx()
@@ -90,7 +95,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                 val event = if (mode == Mode.Idle) {
                     withTimeoutOrNull((holdMs - (now - down.uptimeMillis)).coerceAtLeast(1L)) { awaitPointerEvent() }
                 } else awaitPointerEvent()
-                if (event == null) { mode = Mode.Hold; g.onHold(true); continue }
+                if (event == null) { mode = Mode.Hold; buzz(false); g.onHold(true); continue }
                 event.changes.firstOrNull()?.let { now = it.uptimeMillis }
                 val pressed = event.changes.filter { it.pressed }
                 if (pressed.isEmpty()) {
@@ -126,7 +131,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                     }
                     Mode.Hold -> {
                         val dy = p.y - down.position.y
-                        if (!holdLocked && abs(dy) > lockMin) { holdLocked = true; g.onHoldLock(dy > 0) }
+                        if (!holdLocked && abs(dy) > lockMin) { holdLocked = true; buzz(true); g.onHoldLock(dy > 0) }
                         pressed.forEach { it.consume() }
                     }
                     Mode.Seek -> { g.onSeek(p.x - down.position.x, size.width.toFloat()); pressed.forEach { it.consume() } }
@@ -140,6 +145,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                             // 两指间距基本没变才算滑动，变了是捏合
                             if (!twoFired && t.getDistance() >= swipeMin && ratio in 0.75f..1.3f && max(ax, ay) > min(ax, ay) * 1.3f) {
                                 twoFired = true
+                                buzz(false)
                                 g.onTwoSwipe(if (ax > ay) (if (t.x < 0) Swipe.Left else Swipe.Right) else (if (t.y < 0) Swipe.Up else Swipe.Down))
                             }
                         }
@@ -153,6 +159,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                     val near = (down.position - lastTapAt).getDistance() < tapNear
                     if (now - lastTap < 350 && near) {
                         pending?.cancel(); pending = null; lastTap = 0L
+                        buzz(false)
                         g.onDoubleTap()
                     } else {
                         lastTap = now; lastTapAt = down.position
@@ -164,10 +171,10 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures) {
                 Mode.Adjust -> g.onAdjustEnd?.invoke()
                 Mode.Two -> if (!twoFired.also { g.onTwoFingers?.invoke(false) }) {
                     when {
-                        ratio < 0.94f -> g.onPinch?.invoke(false)
-                        ratio > 1.06f -> g.onPinch?.invoke(true)
+                        ratio < 0.94f -> g.onPinch?.let { buzz(false); it(false) }
+                        ratio > 1.06f -> g.onPinch?.let { buzz(false); it(true) }
                         twoTravel < slop && g.onTwoDoubleTap != null -> {
-                            if (now - lastTwoTap < 400) { lastTwoTap = 0L; g.onTwoDoubleTap.invoke() } else lastTwoTap = now
+                            if (now - lastTwoTap < 400) { lastTwoTap = 0L; buzz(false); g.onTwoDoubleTap.invoke() } else lastTwoTap = now
                         }
                     }
                 }
