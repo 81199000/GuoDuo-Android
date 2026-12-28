@@ -105,6 +105,9 @@ object SearchModel {
 
     fun clear() { text = ""; query = ""; results.clear(); error = null; suggestions = emptyList() }
 
+    /** 粘进来的链接没认出是哪部剧：停在这个词上给个说明，不拿整条链接去搜（搜了只会报服务出错） */
+    fun missedLink(link: String) { text = link; query = link; results.clear(); error = null; suggestions = emptyList(); more = false }
+
     suspend fun search(word: String) {
         val q = word.trim()
         if (q.isEmpty()) return
@@ -157,7 +160,11 @@ fun SearchScreen() {
             // 粘的是红果分享链接 / 口令：直接打开那部剧，认不出来再当普通词搜（同 iOS）
             val q = word.trim()
             val shared = if (q.contains("http") || q.contains("hongguo") || q.contains("红果")) Api.resolveShare(q) else null
-            if (shared != null) { SearchModel.clear(); nav.open(shared) } else SearchModel.search(word)
+            when {
+                shared != null -> { SearchModel.clear(); nav.open(shared) }
+                q.contains("://") -> SearchModel.missedLink(q)
+                else -> SearchModel.search(word)
+            }
         }
     }
     val model = SearchModel
@@ -232,6 +239,7 @@ fun SearchScreen() {
             }
             model.loading -> Loading()
             model.error != null -> ErrorBox(model.error ?: "") { scope.launch { model.search(model.query) } }
+            model.query.contains("://") -> ErrorBox("没认出这个链接，换一条红果的分享链接试试")
             model.query.isNotEmpty() -> ErrorBox("没有搜到「${model.query}」")
             else -> ErrorBox("搜索${sources.first { it.first == model.source }.second}")
         }
