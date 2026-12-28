@@ -63,6 +63,7 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ink.pengfei.lvguo.App
 import ink.pengfei.lvguo.model.Series
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -83,6 +84,23 @@ object SearchModel {
     var source by mutableStateOf("")
     private var page by mutableIntStateOf(0)
     private var more = false
+    /** 最近搜索：最多 12 条，新的在前。存法跟电视版一样（偏好里的一个 JSON 数组） */
+    val history = mutableStateListOf<String>().apply {
+        try {
+            val saved = org.json.JSONArray(App.prefs().getString(HISTORY_KEY, "[]"))
+            for (i in 0 until saved.length()) add(saved.getString(i))
+        } catch (_: Throwable) { }
+    }
+    private const val HISTORY_KEY = "search_history"
+
+    private fun saveHistory() { App.prefs().edit().putString(HISTORY_KEY, org.json.JSONArray(history.toList()).toString()).apply() }
+    private fun remember(word: String) {
+        history.remove(word); history.add(0, word)
+        while (history.size > 12) history.removeAt(history.size - 1)
+        saveHistory()
+    }
+    /** 传 null = 全清 */
+    fun forget(word: String?) { if (word == null) history.clear() else history.remove(word); saveHistory() }
 
     fun clear() { text = ""; query = ""; results.clear(); error = null; suggestions = emptyList() }
 
@@ -90,6 +108,7 @@ object SearchModel {
         val q = word.trim()
         if (q.isEmpty()) return
         text = q; query = q; results.clear(); page = 0; more = true; suggestions = emptyList()
+        remember(q)
         next()
     }
 
@@ -210,7 +229,7 @@ fun SearchScreen() {
     }
 }
 
-/** 没输入时：热门搜索（热搜榜前 10，点了直接搜）+ 为你推荐（左封面 / 中剧名 / 右播放） */
+/** 没输入时：最近搜索（可单条删）+ 热门搜索（热搜榜前 10，点了直接搜）+ 为你推荐（左封面 / 中剧名 / 右播放） */
 @Composable
 private fun Idle(submit: (String) -> Unit) {
     val nav = LocalNav.current
@@ -218,6 +237,30 @@ private fun Idle(submit: (String) -> Unit) {
     val hot = (HomeModel.rows["all|ranklist_hot_search_sc"] ?: emptyList()).take(10)
     val rec = HomeModel.rows["all|ranklist_hot_sc"]
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalTabInsets.current.bottom), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (SearchModel.history.isNotEmpty()) {
+            item {
+                Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("最近搜索", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                    Text("清空", color = GD.text3, fontSize = 14.sp, modifier = Modifier.clip(CircleShape).clickable { SearchModel.forget(null) }.padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            }
+            item {
+                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(SearchModel.history, key = { it }) { word ->
+                        Row(Modifier.height(32.dp).widthIn(max = 220.dp).clip(CircleShape).background(GD.surface), verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                word, color = GD.text, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).clickable { submit(word) }.padding(start = 12.dp, top = 6.dp, bottom = 6.dp),
+                            )
+                            Icon(
+                                Icons.Filled.Close, contentDescription = "删除 $word", tint = GD.text3,
+                                modifier = Modifier.clip(CircleShape).clickable { SearchModel.forget(word) }.padding(horizontal = 8.dp, vertical = 9.dp).size(14.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
         if (hot.isNotEmpty()) {
             item { Text("热门搜索", color = GD.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp, top = 6.dp)) }
             // 一行横滑：不占竖向空间，「为你推荐」留在首屏
