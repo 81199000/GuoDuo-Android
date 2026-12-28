@@ -82,6 +82,15 @@ sealed interface Route {
     data object TvPlazaUpload : Route
     data object TvPlazaShare : Route
     data object TvPlazaMine : Route
+    /** 我的片源：自己添加的直播源、NAS 影库 */
+    data object Sources : Route
+    data object AddLive : Route
+    data class Channels(val source: me.rrmm.guoduo.data.LiveSource) : Route
+    data object NasLogin : Route
+    data object Nas : Route
+    data class NasGrid(val library: String?, val title: String) : Route
+    data class NasEpisodes(val series: me.rrmm.guoduo.data.NasItem) : Route
+    data class Watch(val target: SourceTarget) : Route
     /** 红果首页进的排行榜；upcoming = 只看预约榜 */
     data class Rank(val zone: String = "all", val upcoming: Boolean = false) : Route
     /** 红果首页进的筛选；fresh = 「新剧」，落在新剧榜 */
@@ -141,6 +150,14 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun plazaUpload() = once(Route.TvPlazaUpload)
     fun plazaShare() = once(Route.TvPlazaShare)
     fun plazaMine() = once(Route.TvPlazaMine)
+    fun sources() = once(Route.Sources)
+    fun addLive() = once(Route.AddLive)
+    fun channels(s: me.rrmm.guoduo.data.LiveSource) = once(Route.Channels(s))
+    fun nasLogin() = once(Route.NasLogin)
+    fun nas() = once(Route.Nas)
+    fun nasGrid(library: String?, title: String) = once(Route.NasGrid(library, title))
+    fun nasEpisodes(i: me.rrmm.guoduo.data.NasItem) = once(Route.NasEpisodes(i))
+    fun watch(t: SourceTarget) = once(Route.Watch(t))
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
     fun detailFromPlayer(ref: SeriesRef) {
@@ -157,7 +174,7 @@ fun AppRoot(activity: Activity) {
     val tab = rememberSaveable { mutableStateOf(Tab.Home) }
     // 画面类界面（播放页、专辑架）不跟白天走，连同里面弹出的面板一直是夜晚色，同 iOS
     val top = stack.lastOrNull()
-    val media = top is Route.Player || (top == null && (tab.value == Tab.Feed || (tab.value == Tab.Home && HomeStyle.showsShelf)))
+    val media = top is Route.Player || top is Route.Watch || (top == null && (tab.value == Tab.Feed || (tab.value == Tab.Home && HomeStyle.showsShelf)))
     val dark = media || Appearance.dark()
     LaunchedEffect(dark) {
         androidx.core.view.WindowCompat.getInsetsController(activity.window, activity.window.decorView).run {
@@ -181,7 +198,7 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
     LaunchedEffect(Unit) { me.rrmm.guoduo.data.Offline.load() }
     // 播放页是黑底：横屏让开挖孔的那一条也得是黑的，不然左边露一条灰
     // 套摄像头那页也要铺到挖孔底下
-    val onMedia = stack.lastOrNull() is Route.Player || stack.lastOrNull() == Route.RingAdjust || (stack.isEmpty() && tab == Tab.Feed)
+    val onMedia = stack.lastOrNull() is Route.Player || stack.lastOrNull() is Route.Watch || stack.lastOrNull() == Route.RingAdjust || (stack.isEmpty() && tab == Tab.Feed)
     // 横屏时让开侧面的挖孔和三键导航；竖屏这两项都是 0（播放页例外，见下）
     BoxWithConstraints(
         Modifier.fillMaxSize().background(if (onMedia) Color.Black else GD.bg)
@@ -236,6 +253,14 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         Route.TvPlazaUpload -> TvPlazaUploadScreen()
                         Route.TvPlazaShare -> TvPlazaShareScreen()
                         Route.TvPlazaMine -> TvPlazaMineScreen()
+                        Route.Sources -> SourcesScreen()
+                        Route.AddLive -> AddLiveScreen()
+                        is Route.Channels -> ChannelsScreen(top.source)
+                        Route.NasLogin -> NasLoginScreen()
+                        Route.Nas -> NasHomeScreen()
+                        is Route.NasGrid -> NasGridScreen(top.library, top.title)
+                        is Route.NasEpisodes -> NasEpisodesScreen(top.series)
+                        is Route.Watch -> SourcePlayerScreen(top.target)
                         is Route.Rank -> RankScreen(top)
                         is Route.Find -> FindScreen(top)
                     }
