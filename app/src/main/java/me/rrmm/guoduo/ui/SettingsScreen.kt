@@ -2,6 +2,7 @@ package me.rrmm.guoduo.ui
 
 import androidx.compose.material.icons.filled.SmartDisplay
 import me.rrmm.guoduo.player.Listen
+import me.rrmm.guoduo.player.WatchCare
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.Palette
@@ -19,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.material.icons.filled.Headphones
+import androidx.compose.material.icons.filled.Timelapse
 import androidx.compose.material.icons.filled.Contrast
 import androidx.compose.material.icons.filled.Dashboard
 import me.rrmm.guoduo.update.Updater
@@ -247,6 +249,7 @@ private fun PlaybackSettings() {
     var autoImmersive by remember { mutableStateOf(prefs.getBoolean("immersive_auto", true)) }
     var listen by remember { mutableStateOf(Listen.on) }
     var playCard by remember { mutableStateOf(Listen.card) }
+    var watchRemind by remember { mutableStateOf(WatchCare.on) }
     val notifyPermission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { }
     var ringPicker by remember { mutableStateOf(false) }
     Group("播放") {
@@ -291,6 +294,10 @@ private fun PlaybackSettings() {
         Divider()
         SettingRow(Icons.Filled.NotificationsActive, GD.settingOrange, "锁屏播放卡片", "听书时在锁屏和通知栏显示播放控制；关闭后只留一条普通通知，耳机按键也不控制播放") {
             Toggle("锁屏播放卡片", playCard) { playCard = it; prefs.edit().putBoolean(Listen.CARD_KEY, it).apply() }
+        }
+        Divider()
+        SettingRow(Icons.Filled.Timelapse, GD.settingOrange, "久看提醒", "连续观看每满 1 小时提示一次，不打断播放") {
+            Toggle("久看提醒", watchRemind) { watchRemind = it; WatchCare.on = it }
         }
     }
     Group("沉浸式") {

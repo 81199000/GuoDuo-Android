@@ -103,6 +103,7 @@ import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.player.PlayerHolder
 import me.rrmm.guoduo.player.PlayerRelay
 import me.rrmm.guoduo.player.SleepTimer
+import me.rrmm.guoduo.player.WatchCare
 
 // MARK: 入口一：一部剧的播放页（上下滑切集）
 
@@ -352,6 +353,8 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 极简模式（同 iOS hg.minimal）：剧名 / 集数 / 简介平时不显示，暂停时才出来；底排和胶囊不变 */
     var minimal by mutableStateOf(App.prefs().getBoolean("minimal", false)); private set
     var toast by mutableStateOf<String?>(null); private set
+    /** 这条提示要垫实底：会停好几秒、得让人读完的那种，弹幕从底下过时不能透上来 */
+    var toastSolid by mutableStateOf(false); private set
     var seeking by mutableStateOf(false)
     var seekMs by mutableLongStateOf(0L)
     var heart by mutableStateOf(false); private set
@@ -454,8 +457,8 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
         flash(if (TapGuard.on) "防误触：单击出按钮，点按钮才暂停" else "已关闭防误触")
     }
 
-    fun flash(text: String, ms: Long = 1400) {
-        toast = text
+    fun flash(text: String, ms: Long = 1400, solid: Boolean = false) {
+        toast = text; toastSolid = solid
         scope.launch { delay(ms); if (toast == text) toast = null }
     }
 
@@ -782,6 +785,11 @@ fun PlayerPager(
     // 定时关闭触发：提示一下。只认进页面之后的那次
     val firedAtOpen = remember { SleepTimer.fired }
     LaunchedEffect(SleepTimer.fired) { if (SleepTimer.fired != firedAtOpen) ui.flash("定时关闭：已暂停", 3000) }
+    // 久看提醒：不暂停，只在顶上提示一下。小窗里放不下这行字，等回到全屏再出
+    var careSeen by remember { mutableIntStateOf(WatchCare.fired) }
+    LaunchedEffect(WatchCare.fired, Pip.active) {
+        if (WatchCare.fired != careSeen && !Pip.active) { careSeen = WatchCare.fired; ui.flash(WatchCare.message, 5000, solid = true) }
+    }
     LaunchedEffect(ui.hint) { if (ui.hint) { delay(6000); ui.hint = false } }
 
     // 收起动画放完再清二级页，不然收的时候会闪一下格子
@@ -935,7 +943,7 @@ private fun VideoArea(
         if (toast != null) Text(
             toast, color = GD.onMedia, fontSize = 13.sp,
             modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = if (casting) 118.dp else 50.dp, start = 24.dp, end = 24.dp)
-                .background(GD.scrim, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
+                .background(if (ui.toastSolid) GD.panelGlass else GD.scrim, CircleShape).padding(horizontal = 14.dp, vertical = 8.dp),
         )
     }
 }

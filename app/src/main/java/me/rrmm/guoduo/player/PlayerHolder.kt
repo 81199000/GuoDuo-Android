@@ -155,6 +155,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
                     positionMs = player.currentPosition
                     if (++tick % 10 == 0 && player.isPlaying) saveProgress()
                 }
+                // 久看提醒只算真的在看的时间：退到后台听书不算
+                if (player.isPlaying && !Listen.active) WatchCare.watching()
             }
         }
     }
