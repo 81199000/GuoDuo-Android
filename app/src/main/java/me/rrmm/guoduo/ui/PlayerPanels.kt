@@ -99,7 +99,7 @@ import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.player.SleepTimer
 import kotlin.math.abs
 
-val RATES = listOf(0.75f, 1f, 1.25f, 1.5f, 2f, 3f)
+val RATES = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 3f)
 
 // MARK: 方块按钮（「更多」面板和触控板共用）
 
