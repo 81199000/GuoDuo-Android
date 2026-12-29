@@ -58,6 +58,9 @@ fun Throwable.readable(): String = message?.takeIf { it.isNotBlank() } ?: javaCl
 
 /** 界面调核心的唯一入口：全部切到 IO 线程，核心调用是阻塞的。 */
 object Api {
+    /** 取源接口的「内容审核中」错误码（红果 App 自己的定义：101137 / 101002） */
+    private val CONTENT_VERIFYING = Regex("业务错误码 (101137|101002)\\b")
+
     private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) {
         App.coreError?.let { throw IOException(it) }
         block()
@@ -231,7 +234,12 @@ object Api {
         } catch (e: Exception) {
             if (e is kotlinx.coroutines.CancellationException || e is InterruptedException || OtherSources.`is`(vid)) throw e
             android.util.Log.i("GuoDuo", "主路取源失败，换官网备用：${e.message}")
-            return@io try { WebFallback.source(vid) } catch (f: Exception) { e.addSuppressed(f); throw e }
+            return@io try { WebFallback.source(vid) } catch (f: Exception) {
+                e.addSuppressed(f)
+                // 红果那边这一集还在审核（新更新的集常见），原始错误码用户看不懂，换成能看懂的话
+                if (CONTENT_VERIFYING.containsMatchIn(e.message.orEmpty())) throw IOException("这一集还在审核中，暂时放不了，过一会儿再点重试", e)
+                throw e
+            }
         }
         val usable = VideoDecoderSupport.compatible(gears).ifEmpty { gears }
         val prefer = Quality.current.let { if (it == Quality.AUTO) Quality.auto(vid, usable, PlaybackCompatibility.maxShortSide()) else it }
