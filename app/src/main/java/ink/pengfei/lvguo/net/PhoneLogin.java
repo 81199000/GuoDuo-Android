@@ -39,6 +39,12 @@ public final class PhoneLogin {
         return phone != null && phone.trim().matches("^1[3-9]\\d{9}$");
     }
 
+    /** 大陆号按 11 位校验；其他国家 / 地区长度不一，只挡明显不对的。 */
+    public static boolean valid(String area, String phone) {
+        if ("86".equals(area)) return validCN(phone);
+        return phone != null && phone.trim().matches("^\\d{5,14}$");
+    }
+
     /** 预热底层设备注册态（已在 Core 初始化时完成，保持异步调用兼容）。 */
     public void warmDevice() {}
 
