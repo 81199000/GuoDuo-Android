@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -138,7 +139,11 @@ private fun ModeTab(label: String, selected: Boolean, modifier: Modifier, onClic
 private fun PhonePane(onDone: () -> Unit, onUseQr: () -> Unit) {
     val scope = rememberCoroutineScope()
     val account = remember { PhoneLogin() }
+    var area by rememberSaveable { mutableStateOf("86") }
     var phone by rememberSaveable { mutableStateOf("") }
+    val areaCode = area.ifEmpty { "86" }
+    val phoneValid = PhoneLogin.valid(areaCode, phone)
+    val fullPhone = if (areaCode == "86") phone else "+$areaCode$phone"
     var code by rememberSaveable { mutableStateOf("") }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
@@ -161,23 +166,23 @@ private fun PhonePane(onDone: () -> Unit, onUseQr: () -> Unit) {
     }
 
     fun send() {
-        if (!PhoneLogin.validCN(phone)) { status = "请输入正确的 11 位手机号"; return }
+        if (!phoneValid) { status = "请输入正确的手机号"; return }
         if (cooldown > 0 || busy) return
         sentAt = System.currentTimeMillis(); now = sentAt
         status = ""; busy = true
         scope.launch {
-            val e = attempt { account.sendCode(phone) }
+            val e = attempt { account.sendCode(fullPhone) }
             busy = false
             if (e == null) status = "验证码已发送" else { sentAt = 0L; fail(e, "发送失败") }
         }
     }
 
     fun login() {
-        if (!PhoneLogin.validCN(phone)) { status = "请输入正确的手机号"; return }
+        if (!phoneValid) { status = "请输入正确的手机号"; return }
         if (code.trim().length < 4) { status = "请输入验证码"; return }
         status = "登录中…"; busy = true
         scope.launch {
-            val e = attempt { Session.begin(account.smsLogin(phone, code.trim())) }
+            val e = attempt { Session.begin(account.smsLogin(fullPhone, code.trim())) }
             busy = false
             when {
                 e == null -> onDone()
@@ -217,21 +222,22 @@ private fun PhonePane(onDone: () -> Unit, onUseQr: () -> Unit) {
             Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(GD.surface).padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("+86", color = GD.text2, fontSize = 15.sp)
-            PlainField(phone, { phone = it.filter(Char::isDigit).take(11) }, "手机号", KeyboardType.Phone, Modifier.weight(1f))
+            Text("+", color = GD.text2, fontSize = 15.sp)
+            PlainField(area, { area = it.filter(Char::isDigit).take(4) }, "86", KeyboardType.Phone, Modifier.width(40.dp))
+            PlainField(phone, { phone = it.filter(Char::isDigit).take(14) }, "手机号", KeyboardType.Phone, Modifier.weight(1f))
         }
         Row(
             Modifier.fillMaxWidth().height(50.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(GD.surface).padding(start = 14.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             PlainField(code, { code = it.filter(Char::isDigit).take(8) }, "验证码", KeyboardType.NumberPassword, Modifier.weight(1f))
-            TextButton(onClick = ::send, enabled = !busy && cooldown == 0 && phone.length == 11) {
-                Text(if (cooldown > 0) "${cooldown}s" else if (sentAt == 0L) "发送验证码" else "重新获取", color = if (!busy && cooldown == 0 && phone.length == 11) GD.accent else GD.text3, fontSize = 14.sp)
+            TextButton(onClick = ::send, enabled = !busy && cooldown == 0 && phoneValid) {
+                Text(if (cooldown > 0) "${cooldown}s" else if (sentAt == 0L) "发送验证码" else "重新获取", color = if (!busy && cooldown == 0 && phoneValid) GD.accent else GD.text3, fontSize = 14.sp)
             }
         }
         Box(
-            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(if (busy || code.length < 4 || phone.length != 11) GD.accent.copy(alpha = 0.4f) else GD.accent)
-                .clickable(enabled = !busy && code.length >= 4 && phone.length == 11, onClick = ::login),
+            Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(GD.radius + 2.dp)).background(if (busy || code.length < 4 || !phoneValid) GD.accent.copy(alpha = 0.4f) else GD.accent)
+                .clickable(enabled = !busy && code.length >= 4 && phoneValid, onClick = ::login),
             contentAlignment = Alignment.Center,
         ) {
             if (busy && status == "登录中…") CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(22.dp))
