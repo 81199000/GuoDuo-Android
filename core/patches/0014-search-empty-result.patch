@@ -1,0 +1,62 @@
+diff --git a/core/src/upstream/content.rs b/core/src/upstream/content.rs
+index ff8d461..346f18f 100644
+--- a/core/src/upstream/content.rs
++++ b/core/src/upstream/content.rs
+@@ -3884,7 +3884,10 @@ impl Content {
+                 page: 1,
+             });
+         }
++        // 主接口正常应答过（即使过滤后没有命中），网页兜底再失败只能说明「没搜到」，不是服务故障
++        let mut app_answered = false;
+         if let Ok(mut r) = self.app_search(acct, query, page).await {
++            app_answered = true;
+             if !r.items.is_empty() {
+                 if page == 1 && r.items.len() < 12 {
+                     if let Ok(wr) = self.web_search(query, 1).await {
+@@ -3937,7 +3940,15 @@ impl Content {
+                         });
+                     }
+                 }
+-                web_res
++                match web_res {
++                    Err(_) if app_answered => Ok(SearchResult {
++                        items: Vec::new(),
++                        total: 0,
++                        more: false,
++                        page,
++                    }),
++                    other => other,
++                }
+             }
+         }
+     }
+@@ -5977,6 +5988,20 @@ fn collect_series(v: &Value, out: &mut Vec<Series>, seen: &mut HashSet<String>)
+     }
+ }
+ 
++/// 搜索卡片自带的分类名（category_schema 是一段 JSON 文本，里面每项有 name），用于「古装」这类按题材搜索的结果判定
++fn app_cell_category(vo: &Value) -> String {
++    let raw = jstr(&vo["category_schema"]);
++    match serde_json::from_str::<Value>(&raw) {
++        Ok(Value::Array(list)) => list
++            .iter()
++            .map(|c| jstr(&c["name"]))
++            .filter(|n| !n.is_empty())
++            .collect::<Vec<_>>()
++            .join(" "),
++        _ => String::new(),
++    }
++}
++
+ fn collect_app_cell(cell: &Value, out: &mut Vec<Series>, seen: &mut HashSet<String>) {
+     if !cell.is_object() {
+         return;
+@@ -6002,7 +6027,7 @@ fn collect_app_cell(cell: &Value, out: &mut Vec<Series>, seen: &mut HashSet<Stri
+                 episodes: jnum(&vo["episode_cnt"]) as i32,
+                 first_vid: jstr(&vo["vid"]),
+                 plays: 0,
+-                category: String::new(),
++                category: app_cell_category(vo),
+                 rank: 0,
+                 ..Default::default()
+             });
