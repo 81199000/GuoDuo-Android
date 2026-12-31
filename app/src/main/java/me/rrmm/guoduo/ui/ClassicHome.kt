@@ -150,6 +150,15 @@ private object PagesCache {
     }
 }
 
+/** 真人剧 / 漫剧 / AI剧 顶部的前三名卡片要不要显示（设置 → 外观，默认开） */
+object TopCardPrefs {
+    private const val KEY = "home.topcard"
+    private var shown by mutableStateOf(App.prefs().getBoolean(KEY, true))
+    var on: Boolean
+        get() = shown
+        set(v) { shown = v; App.prefs().edit().putBoolean(KEY, v).apply() }
+}
+
 private data class Chip(val group: String, val id: String, val name: String)
 
 private object Discover {
@@ -195,7 +204,7 @@ fun ClassicHome() {
         Discover.loadTop(channel)
     }
     var allChips by remember(channel) { mutableStateOf(false) }
-    val top = channel.zone?.let { Discover.top[it] }.orEmpty().takeIf { channel.chips && chip == null && it.size >= 3 }
+    val top = channel.zone?.let { Discover.top[it] }.orEmpty().takeIf { TopCardPrefs.on && channel.chips && chip == null && it.size >= 3 }
 
     Column(Modifier.fillMaxSize().background(GD.bg).statusBarsPadding()) {
         key(channel, chip) {

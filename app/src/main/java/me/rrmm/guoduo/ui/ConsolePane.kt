@@ -2,6 +2,7 @@ package me.rrmm.guoduo.ui
 
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.PictureInPictureAlt
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
 import android.app.Activity
@@ -159,7 +160,7 @@ fun ConsolePane(
         )
         // 弹幕选了「触控板」：铺满折痕以下的空白，不压常驻按钮；锁定 / 拖进度时不画（同 iOS）
         val playing = holder.current ?: item
-        if (DanmakuPrefs.on && DanmakuPrefs.inConsole && !locked && !ui.seeking && playing != null) {
+        if (ui.external == null && DanmakuPrefs.on && DanmakuPrefs.inConsole && !locked && !ui.seeking && playing != null) {
             val bottom = with(LocalDensity.current) { if (showButtons) buttonsHeight.toDp() else 0.dp }
             DanmakuLayer(ui.danmaku, holder, playing, fullPane = true, console = true, modifier = Modifier.padding(bottom = bottom))
         }
@@ -201,15 +202,18 @@ fun ConsolePane(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 val cell = if (fits) Modifier.weight(1f) else Modifier.width(68.dp)
-                                Tile(Icons.Filled.FormatListNumbered, "选集", cell, onClick = onEpisodes)
-                                Tile(Icons.Filled.Hd, qualityLabel(ui), cell, on = sub == MoreSub.Quality) { ui.sub = if (sub == MoreSub.Quality) null else MoreSub.Quality }
+                                if (ui.external == null || ui.external!!.items.size > 1) Tile(Icons.Filled.FormatListNumbered, "选集", cell, onClick = onEpisodes)
+                                if (ui.external == null) Tile(Icons.Filled.Hd, qualityLabel(ui), cell, on = sub == MoreSub.Quality) { ui.sub = if (sub == MoreSub.Quality) null else MoreSub.Quality }
                                 Tile(Icons.Filled.Speed, rateLabel(ui), cell, on = sub == MoreSub.Rate) { ui.sub = if (sub == MoreSub.Rate) null else MoreSub.Rate }
-                                Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
+                                if (ui.external != null) listOf(MoreSub.Audio, MoreSub.Subtitle).forEach { t ->
+                                    if (trackOptions(ui, t).size > 1) Tile(if (t == MoreSub.Audio) Icons.Filled.Audiotrack else Icons.Filled.Subtitles, t.title, cell, on = sub == t) { ui.sub = if (sub == t) null else t }
+                                }
+                                if (ui.external == null) Tile(if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, if (DanmakuPrefs.on) "弹幕" else "弹幕关", cell, on = sub == MoreSub.Danmaku) { ui.sub = if (sub == MoreSub.Danmaku) null else MoreSub.Danmaku }
                                 Tile(Icons.Filled.Timer, me.rrmm.guoduo.player.SleepTimer.title, cell, on = sub == MoreSub.Sleep || me.rrmm.guoduo.player.SleepTimer.active) { ui.sub = if (sub == MoreSub.Sleep) null else MoreSub.Sleep }
                                 Tile(if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, if (ui.fill) "完整画面" else "铺满全屏", cell) { ui.fill(!ui.fill) }
                                 Tile(Icons.Filled.Fullscreen, "沉浸式", cell, on = ui.clean) { ui.toggleConsoleImmersive() }
                                 Tile(Icons.Filled.DoNotTouch, "防误触", cell, on = TapGuard.on) { ui.toggleTapGuard() }
-                                Tile(Icons.Filled.Tv, castTitle, cell) { ui.openCast() }
+                                if (ui.external == null) Tile(Icons.Filled.Tv, castTitle, cell) { ui.openCast() }
                                 if (ui.pipSupported) Tile(Icons.Filled.PictureInPictureAlt, "画中画", cell) { ui.enterPip() }
                                 Tile(Icons.Filled.LockOpen, "锁定", cell) { locked = true; ui.sub = null; ui.flash("触控板已锁定") }
                                 Tile(Icons.Filled.Close, "退出", cell, onClick = onBack)

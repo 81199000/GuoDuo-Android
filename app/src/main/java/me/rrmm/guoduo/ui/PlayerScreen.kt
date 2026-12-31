@@ -102,6 +102,7 @@ import me.rrmm.guoduo.data.SeriesRef
 import me.rrmm.guoduo.data.readable
 import me.rrmm.guoduo.player.PlayerHolder
 import me.rrmm.guoduo.player.PlayerRelay
+import me.rrmm.guoduo.player.ExternalPlayback
 import me.rrmm.guoduo.player.SleepTimer
 import me.rrmm.guoduo.player.WatchCare
 
@@ -184,6 +185,20 @@ fun SeriesPlayerScreen(route: Route.Player) {
                 GlassCircle(Icons.Filled.ChevronLeft, "返回", Modifier.statusBarsPadding().then(SideSafe).padding(12.dp)) { nav.back() }
             }
         }
+    }
+}
+
+/** 我的片源（NAS 影片、影视接口）的播放页：跟短剧同一套手势和菜单 */
+@Composable
+fun ExternalPlayerScreen(external: ExternalPlayback) {
+    val nav = LocalNav.current
+    var page by rememberSaveable { mutableIntStateOf(external.startIndex) }
+    var positionMs by rememberSaveable { mutableLongStateOf(external.startMs) }
+    Box(Modifier.fillMaxSize().background(Color.Black)) {
+        PlayerPager(
+            items = external.items, startPage = page, startMs = positionMs, series = true,
+            onBack = { nav.back() }, onDetail = {}, onLeave = { p, ms -> page = p; positionMs = ms }, external = external,
+        )
     }
 }
 
@@ -339,7 +354,7 @@ object GestureHint {
     var consoleShown = false
 }
 
-enum class MoreSub { Quality, Rate, Danmaku, Cast, Sleep }
+enum class MoreSub { Quality, Rate, Danmaku, Cast, Sleep, Subtitle, Audio }
 
 class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     /** 弹幕的点按菜单和发送 */
@@ -350,7 +365,11 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var sub by mutableStateOf<MoreSub?>(null)
     var comments by mutableStateOf(false)
     var episodes by mutableStateOf(false)
-    var fill by mutableStateOf(App.prefs().getBoolean("fill_width", true)); private set
+    /** 正在放我的片源（NAS / 影视接口）：没有点赞、收藏、评论、弹幕、投屏 */
+    val external get() = holder.external
+    // 电影多是横屏，默认完整显示，跟短剧分开记
+    private val fillKey = if (holder.external == null) "fill_width" else "fill_width_external"
+    var fill by mutableStateOf(App.prefs().getBoolean(fillKey, holder.external == null)); private set
     var quality by mutableStateOf(me.rrmm.guoduo.data.Quality.current); private set
     /** 极简模式（同 iOS hg.minimal）：剧名 / 集数 / 简介平时不显示，暂停时才出来；底排和胶囊不变 */
     var minimal by mutableStateOf(App.prefs().getBoolean("minimal", false)); private set
@@ -367,7 +386,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     var commentCount by mutableStateOf<Long?>(null)
     /** 点赞键上的数：官方数 + 自己这一下（同 iOS；点赞只记本机，官方数里没有自己） */
     /** 西饭 / 河马没有点赞和评论 */
-    val social: Boolean get() = !OtherSources.`is`(holder.current?.seriesId)
+    val social: Boolean get() = external == null && !OtherSources.`is`(holder.current?.seriesId)
     val likeLabel: String get() = likeCount?.let { countText(it + if (liked) 1 else 0) } ?: if (liked) "已点赞" else "点赞"
     val commentLabel: String get() = commentCount?.takeIf { it > 0 }?.let { countText(it) } ?: "评论"
     var hint by mutableStateOf(false)
@@ -472,6 +491,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
 
     /** 双击：点赞（已经赞过不取消）+ 画面中间冒一个心 */
     fun doubleTapLike() {
+        if (external != null) return
         holder.current?.let { item -> if (!liked) safely { liked = Api.toggleLike(item) } }
         heart = true
         scope.launch { delay(650); heart = false }
@@ -482,7 +502,7 @@ class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
     }
 
     fun fill(value: Boolean, say: Boolean = true) {
-        if (fill != value) { fill = value; App.prefs().edit().putBoolean("fill_width", value).apply() }
+        if (fill != value) { fill = value; App.prefs().edit().putBoolean(fillKey, value).apply() }
         if (say) flash(if (value) "铺满全屏" else "完整画面")
     }
 
@@ -584,6 +604,8 @@ fun PlayerPager(
     onSeries: (List<PlayItem>) -> Unit = {},
     /** 画面顶上正中的一排（推荐页的频道），跟菜单一起出、一起藏 */
     topBar: (@Composable () -> Unit)? = null,
+    /** 放的是我的片源 */
+    external: ExternalPlayback? = null,
 ) {
     val context = LocalContext.current
     val posture = LocalPosture.current
@@ -592,8 +614,8 @@ fun PlayerPager(
     val nav = LocalNav.current
     val holder = remember {
         val first = items.getOrNull(startPage)
-        val relay = if (series && first != null) PlayerRelay.takeForPage(first.seriesId, first.index) else null
-        PlayerHolder(context.applicationContext, scope, relay)
+        val relay = if (series && external == null && first != null) PlayerRelay.takeForPage(first.seriesId, first.index) else null
+        PlayerHolder(context.applicationContext, scope, relay, external)
     }
     val ui = remember { PlayerUi(holder, scope) }
     var started by remember { mutableStateOf(false) }
@@ -766,6 +788,7 @@ fun PlayerPager(
     val current = holder.current
     LaunchedEffect(current?.key) {
         ui.comments = false; ui.sub = null; ui.tapButton = false
+        if (external != null) return@LaunchedEffect
         ui.favorite = try { current?.let { Api.isFavorite(it.seriesId) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
         ui.liked = try { current?.let { Api.isLiked(it) } ?: false } catch (e: CancellationException) { throw e } catch (_: Throwable) { false }
         ui.likeCount = null; ui.commentCount = null
@@ -808,7 +831,8 @@ fun PlayerPager(
     }
 
     val item = current ?: items.getOrNull(pager.currentPage)
-    val detail: () -> Unit = { item?.let(onDetail) }
+    // 我的片源没有详情页：多集的打开选集
+    val detail: () -> Unit = { if (external == null) item?.let(onDetail) else if (items.size > 1) { ui.more = false; ui.episodes = true } }
     val step: (Int) -> Unit = { delta ->
         val to = pager.currentPage + delta
         when {
@@ -824,7 +848,7 @@ fun PlayerPager(
     val pickSeason: (Repo.Season) -> Unit = { s -> ui.episodes = false; scope.launch { switchSeason(s, auto = false) } }
 
     // 选集：剧集页打开选集，推荐流里是「看全集」= 这部剧的详情（同 iOS openAllEpisodes）
-    val episodes: () -> Unit = { ui.more = false; if (series) ui.episodes = true else detail() }
+    val episodes: () -> Unit = { ui.more = false; if (external != null && items.size < 2) Unit else if (series) ui.episodes = true else detail() }
     val video: @Composable (Boolean) -> Unit = { console ->
         VideoArea(items, pager, ui, series, console, onBack, detail, episodes, topBar)
     }
@@ -847,7 +871,7 @@ fun PlayerPager(
                     else -> ConsolePane(
                         ui = ui, item = item,
                         onBack = onBack,
-                        onEpisodes = { if (series) ui.episodes = true else detail() },
+                        onEpisodes = episodes,
                         onDetail = detail,
                         onNext = { step(1) }, onPrevious = { step(-1) },
                     )
@@ -921,7 +945,7 @@ private fun VideoArea(
                 var infoHeight by remember(item.key) { mutableIntStateOf(0) }   // 剧名区从屏幕底边算起有多高，侧边弹幕要让开
                 VideoPage(item, ui, console, infoHeight, onBack, onDetail, onEpisodes)
                 AnimatedVisibility(chrome && (!ui.minimal || holder.userPaused), Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) {
-                    PageInfo(item, series, onDanmaku = if (DanmakuPrefs.entry && !OtherSources.`is`(item.seriesId)) ({ ui.danmaku.openComposer() }) else null) { infoHeight = it }
+                    PageInfo(item, series, external = ui.external, onDanmaku = if (DanmakuPrefs.entry && ui.external == null && !OtherSources.`is`(item.seriesId)) ({ ui.danmaku.openComposer() }) else null) { infoHeight = it }
                 }
             }
         }
@@ -1019,7 +1043,19 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
             Image(remember(held) { held.image.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.requiredSize(w, h))
         } else if (!isCurrent || (!holder.firstFrame && (slow || swiped[0])) || (swiped[0] && coverUp)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
-        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(ui.danmaku, holder, item, fullPane = console,
+        if (isCurrent && holder.cues.isNotEmpty()) AndroidView(
+            // 默认字号按整屏高度算，竖屏上会大到压住菜单胶囊：改成固定字号（跟随系统字体大小），画中画窗口小，仍按比例
+            factory = { androidx.media3.ui.SubtitleView(it).apply { setUserDefaultStyle() } },
+            update = {
+                if (Pip.active) it.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION) else it.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                it.setCues(holder.cues)
+            },
+            // 菜单胶囊可左可右，两边都让开，字幕仍居中
+            modifier = (console || Pip.active || (ui.clean && !holder.userPaused)).let { bare ->
+                Modifier.fillMaxSize().padding(horizontal = if (bare) 12.dp else 64.dp).padding(bottom = if (bare) 12.dp else with(androidx.compose.ui.platform.LocalDensity.current) { infoHeight.toDp() })
+            },
+        )
+        if (isCurrent && ui.external == null && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(ui.danmaku, holder, item, fullPane = console,
             menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused),
             capsule = !console && !(ui.clean && !holder.userPaused), infoHeight = infoHeight)
         if (isCurrent) {

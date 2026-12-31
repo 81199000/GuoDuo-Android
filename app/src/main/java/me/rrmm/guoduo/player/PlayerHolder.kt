@@ -31,7 +31,7 @@ import me.rrmm.guoduo.data.readable
 /** 设置里的「默认倍速」：每次进播放页从这个倍速起播 */
 const val DEFAULT_RATE_KEY = "default_rate"
 
-class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: Handoff? = null) {
+class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: Handoff? = null, /** 放的是我的片源 */ val external: ExternalPlayback? = null) {
     private companion object {
         /** 拖进度条到离结尾这么近，就算这集看完 */
         const val END_SNAP_MS = 1000L
@@ -79,6 +79,11 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
     /** 新一集出画面之前盖在画面上，出画面、出错或换到别的集就清掉 */
     var held by mutableStateOf<HeldFrame?>(null); private set
 
+    /** 我的片源：正在显示的字幕，和能选的字幕、音轨 */
+    var cues by mutableStateOf<List<androidx.media3.common.text.Cue>>(emptyList()); private set
+    var tracks by mutableStateOf(androidx.media3.common.Tracks.EMPTY); private set
+    private var attempt = 0
+
     private var loadJob: Job? = null
     private var playStartedAt = 0L
     /** 这一集已经自动重试过一次了（再出错就交给用户点「重试」） */
@@ -101,14 +106,17 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         it.repeatMode = Player.REPEAT_MODE_OFF
         it.volume = 1f
         it.holdFocus(true)
-    } ?: newPlayer(context, focus = true)
+    } ?: newPlayer(context, focus = true, cached = external == null)
 
     private val listener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             buffering = state == Player.STATE_BUFFERING
             if (state == Player.STATE_READY) durationMs = player.duration.takeIf { it != C.TIME_UNSET } ?: 0L
+            if (state == Player.STATE_READY) external?.started(player.currentPosition)
             if (state == Player.STATE_ENDED) ended()
         }
+        override fun onCues(group: androidx.media3.common.text.CueGroup) { if (external != null) cues = group.cues }
+        override fun onTracksChanged(t: androidx.media3.common.Tracks) { if (external != null) tracks = t }
         override fun onRenderedFirstFrame() {
             if (!firstFrame && playStartedAt > 0) android.util.Log.i("GuoDuo", "首帧 第${current?.number}集 ${android.os.SystemClock.elapsedRealtime() - playStartedAt}ms 预加载=${if (warm) "命中" else "无"}")
             firstFrame = true
@@ -123,6 +131,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
             // 取片服务偶尔回 502（上游地址过期 / 抖一下）：先自己换个新地址重试一次，不让用户一遍遍点「重试」
             // 数据坏了的那几种也一样，只是连这一集的缓存一起清
             val item = current
+            if (external != null) { android.util.Log.w("GuoDuo", "片源播放失败 ${e.errorCodeName}", e); item?.let { externalFailed(it, maxOf(positionMs, player.currentPosition), e) }; return }
             val badData = e.errorCode in BAD_DATA_CODES
             me.rrmm.guoduo.data.PlayErrorLog.save(e, "${item?.key} 第${item?.number}集 $definition ${player.currentPosition}ms 已自动重试=${item != null && autoRetried === item}")
             if (item != null && autoRetried !== item && (badData || e.errorCode in AUTO_RETRY_CODES)) {
@@ -214,6 +223,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
             relayed = null
             if (h.alive && h.seriesId == item.seriesId && h.index == item.index) { adopt(item, h.source); return }
         }
+        if (external != null) { playExternal(external, item, startMs, 0); return }
         // 同一集自动重试时接着定住，换到别的集才清
         if (held?.to != item.key) held = null
         saveProgress()
@@ -251,6 +261,63 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
                 error = e.readable()
             }
         }
+    }
+
+    private fun playExternal(ext: ExternalPlayback, item: PlayItem, startMs: Long, n: Int) {
+        if (held?.to != item.key) held = null
+        saveProgress()
+        if (current != null) ext.stopped(if (firstFrame) player.currentPosition else positionMs)
+        loadJob?.cancel()
+        player.stop(); player.clearMediaItems()
+        if (Listen.active) videoOff(true)
+        boost = false; boostLocked = false
+        player.setPlaybackSpeed(rate)
+        attempt = n
+        // 换路重试时用户已经按了暂停，别自己放起来
+        if (n == 0) wantPlay = true
+        current = item; vid = null; source = null; endedFor = null
+        cues = emptyList(); tracks = androidx.media3.common.Tracks.EMPTY
+        firstFrame = false; buffering = true; error = null
+        playStartedAt = android.os.SystemClock.elapsedRealtime()
+        positionMs = startMs; durationMs = 0L; definition = ""; definitions = emptyList()
+        loadJob = scope.launch {
+            val url = try { ext.resolve(item.index, n) } catch (e: CancellationException) { throw e } catch (e: Throwable) {
+                buffering = false; held = null; error = me.rrmm.guoduo.data.sourceError(e); return@launch
+            }
+            val media = mediaItem(item, me.rrmm.guoduo.data.PlaySource(url, "", "", emptyList())).let { m ->
+                m.buildUpon().setMediaMetadata(m.mediaMetadata.buildUpon().setArtist(if (ext.items.size > 1) ext.names[item.index] else "我的片源").build()).build()
+            }
+            if (startMs > 0) player.setMediaItem(media, startMs) else player.setMediaItem(media)
+            player.prepare()
+            player.playWhenReady = wantPlay
+            delay(25_000)
+            if (player.playbackState == Player.STATE_BUFFERING && durationMs == 0L && !firstFrame) externalFailed(item, startMs, null)
+        }
+    }
+
+    /** 放不了就换下一个办法（NAS 重转 / 换线路），都不行才报错 */
+    private fun externalFailed(item: PlayItem, at: Long, e: PlaybackException?) {
+        val ext = external ?: return
+        if (released) return
+        if (ext.canRetry(item.index, attempt, timedOut = e == null)) { playExternal(ext, item, at, attempt + 1); return }
+        player.stop()
+        positionMs = at; buffering = false; held = null
+        error = if (e == null) "连接超时，这个地址现在没有响应" else "放不出来：" + when (e.errorCode) {
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "连不上对方服务器"
+            PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "连接超时"
+            PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "对方服务器拒绝了"
+            in 3000..3999 -> "不支持这个格式"
+            in 4000..4999 -> "手机解不了这个编码"
+            else -> e.errorCodeName
+        }
+    }
+
+    /** 选字幕 / 音轨；null = 关字幕 */
+    fun pickTrack(type: Int, group: androidx.media3.common.Tracks.Group?, index: Int = 0) {
+        val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(type).setTrackTypeDisabled(type, group == null)
+        if (group != null) b.setOverrideForType(androidx.media3.common.TrackSelectionOverride(group.mediaTrackGroup, index))
+        player.trackSelectionParameters = b.build()
+        if (group == null) cues = emptyList()
     }
 
     /** 盒面正放着的这一集原样接过来：不停、不换源，只把界面状态对上 */
@@ -298,7 +365,7 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
      * 同一集只预加载一次；换集时没用上的预加载会被取消。
      */
     fun preload(next: PlayItem) {
-        if (released || preloadKey == next.key || current?.key == next.key) return
+        if (released || external != null || preloadKey == next.key || current?.key == next.key) return
         cancelPreload()
         preloadKey = next.key
         preloadJob = scope.launch(kotlinx.coroutines.Dispatchers.IO) {
@@ -399,6 +466,12 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
 
     private fun saveProgress() {
         val item = current ?: return
+        if (external != null) {
+            // 还没放出来时位置是 0，记下去会冲掉原来的进度
+            if (!firstFrame || player.playbackState == Player.STATE_IDLE || player.currentPosition <= 0) return
+            external.progress(item.index, player.currentPosition, durationMs, !player.isPlaying)
+            return
+        }
         if (!item.track || vid == null || !firstFrame) return
         val position = player.currentPosition
         val duration = player.duration.takeIf { it != C.TIME_UNSET } ?: return
@@ -411,7 +484,8 @@ class PlayerHolder(context: Context, private val scope: CoroutineScope, relay: H
         if (released) return
         saveProgress()
         // 退出播放页时放到哪：专辑架盒面从这里接着放（不回退到旧断点）
-        current?.let { if (firstFrame) LastPlayed.set(it.seriesId, it.index, player.currentPosition) }
+        external?.stopped(if (player.playbackState == Player.STATE_IDLE) positionMs else player.currentPosition)
+        current?.let { if (firstFrame && external == null) LastPlayed.set(it.seriesId, it.index, player.currentPosition) }
         released = true
         SleepTimer.unregister(this)
         held = null

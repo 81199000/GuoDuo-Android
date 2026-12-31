@@ -42,7 +42,7 @@ object Offline {
         data class Failed(val reason: String) : State
     }
 
-    class Item(val vid: String, val index: Int, val number: Int, state: State, bytes: Long = 0) {
+    class Item(val vid: String, val index: Int, val number: Int, state: State, bytes: Long = 0, /** 点下载的时间，按它先进先出；旧数据没有就排最前 */ var queuedAt: Long = 0) {
         var state by mutableStateOf(state)
         var bytes by mutableStateOf(bytes)
         val done get() = state == State.Done
@@ -99,7 +99,7 @@ object Offline {
                         (0 until its.length()).map {
                             val e = its.getJSONObject(it)
                             val st: State = when (e.optString("state")) { "done" -> State.Done; "failed" -> State.Failed(e.optString("reason")); else -> State.Queued }
-                            Item(e.optString("vid"), e.optInt("index"), e.optInt("number"), st, e.optLong("bytes"))
+                            Item(e.optString("vid"), e.optInt("index"), e.optInt("number"), st, e.optLong("bytes"), e.optLong("queuedAt"))
                         },
                         o.optLong("addedAt"),
                     ),
@@ -148,18 +148,23 @@ object Offline {
             detail.episodes.mapIndexed { i, ep -> Ep(ep.vid ?: "", ep.index.takeIf { it > 0 } ?: (i + 1), ep.title ?: "") },
             emptyList(), System.currentTimeMillis(),
         ).also { all.add(0, it) }
+        val now = System.currentTimeMillis()
         for (i in pick) {
             val ep = detail.episodes.getOrNull(i) ?: continue
             val vid = ep.vid?.takeIf { it.isNotEmpty() } ?: continue
             val old = e.items.firstOrNull { it.vid == vid }
-            if (old == null) e.items.add(Item(vid, i, ep.index.takeIf { it > 0 } ?: (i + 1), State.Queued))
-            else if (old.state is State.Failed) old.state = State.Queued
+            if (old == null) e.items.add(Item(vid, i, ep.index.takeIf { it > 0 } ?: (i + 1), State.Queued, queuedAt = now))
+            else if (old.state is State.Failed) { old.state = State.Queued; old.queuedAt = now }
         }
         e.items.sortBy { it.index }
         save(); pump()
     }
 
-    fun retryFailed(id: String) { entry(id)?.items?.forEach { if (it.state is State.Failed) it.state = State.Queued }; save(); pump() }
+    fun retryFailed(id: String) {
+        val now = System.currentTimeMillis()
+        entry(id)?.items?.forEach { if (it.state is State.Failed) { it.state = State.Queued; it.queuedAt = now } }
+        save(); pump()
+    }
 
     fun cancelPending(id: String) {
         val e = entry(id) ?: return
@@ -216,10 +221,10 @@ object Offline {
         }
     }
 
-    private fun nextQueued(): Pair<Series, Item>? {
-        for (s in all) s.items.firstOrNull { it.state == State.Queued }?.let { return s to it }
-        return null
-    }
+    /** 先点的先下：按点击时间排，同一次点的按集号 */
+    private fun nextQueued(): Pair<Series, Item>? =
+        all.flatMap { s -> s.items.filter { it.state == State.Queued }.map { s to it } }
+            .minWithOrNull(compareBy({ it.second.queuedAt }, { it.second.index }))
 
     private suspend fun run(s: Series, item: Item) {
         item.state = State.Downloading(0f)
@@ -310,7 +315,7 @@ object Offline {
                 .put("items", JSONArray().apply {
                     e.items.forEach {
                         val st = when (val x = it.state) { State.Done -> "done"; is State.Failed -> "failed"; else -> "queued" }
-                        put(JSONObject().put("vid", it.vid).put("index", it.index).put("number", it.number).put("state", st).put("bytes", it.bytes)
+                        put(JSONObject().put("vid", it.vid).put("index", it.index).put("number", it.number).put("state", st).put("bytes", it.bytes).put("queuedAt", it.queuedAt)
                             .put("reason", (it.state as? State.Failed)?.reason ?: ""))
                     }
                 }))

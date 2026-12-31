@@ -25,6 +25,8 @@ data class NasAccount(val base: String, val server: String, val userId: String, 
 data class NasItem(
     val id: String, val title: String, val type: String, val collection: String?, val year: Int, val durationMs: Long,
     val positionMs: Long, val played: Boolean, val imageTag: String?, val series: String?, val season: Int, val number: Int,
+    /** 封面宽高比，0 = 不知道 */
+    val aspect: Float = 0f,
 ) {
     val isSeries get() = type == "Series"
     val subtitle: String get() =
@@ -67,7 +69,7 @@ object Jellyfin {
 
     class Quick(val base: String, val server: String, val secret: String, val code: String)
 
-    private suspend fun probe(raw: String): Pair<String, String> {
+    internal suspend fun probe(raw: String): Pair<String, String> {
         val base = normalize(raw) ?: throw SourceException("地址不对，例如 192.168.1.10:8096")
         val d = try { JSONObject(send(base, "/System/Info/Public", null)) }
         catch (_: NasHttp) { throw SourceException("这个地址上没找到 Jellyfin") }
@@ -128,6 +130,7 @@ object Jellyfin {
             o.getString("Id"), s("Name") ?: "未命名", s("Type") ?: "", s("CollectionType"), o.optInt("ProductionYear"), o.optLong("RunTimeTicks") / 10_000,
             (d?.optLong("PlaybackPositionTicks") ?: 0) / 10_000, d?.optBoolean("Played") == true,
             o.optJSONObject("ImageTags")?.optString("Primary")?.ifEmpty { null }, s("SeriesName"), o.optInt("ParentIndexNumber", 1), o.optInt("IndexNumber"),
+            o.optDouble("PrimaryImageAspectRatio", 0.0).toFloat(),
         )
     }
     private fun page(text: String): NasPage {
@@ -137,11 +140,13 @@ object Jellyfin {
 
     suspend fun libraries(): List<NasItem> = page(get("/Users/{u}/Views")).items.filter { it.collection in setOf("movies", "tvshows", "homevideos", "mixed", null) }
     suspend fun resume(): List<NasItem> = page(get("/Users/{u}/Items/Resume?Limit=12&MediaTypes=Video")).items
-    suspend fun items(library: String?, search: String, byName: Boolean, start: Int): NasPage = page(get(
-        "/Users/{u}/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video&Limit=60&StartIndex=$start" +
+    suspend fun items(library: String?, search: String, byName: Boolean, start: Int, genre: String = ""): NasPage = page(get(
+        "/Users/{u}/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video&Limit=60&StartIndex=$start&Fields=PrimaryImageAspectRatio" +
             (if (byName) "&SortBy=SortName&SortOrder=Ascending" else "&SortBy=DateCreated,SortName&SortOrder=Descending") +
-            (if (library != null) "&ParentId=$library" else "") + (if (search.isNotEmpty()) "&SearchTerm=${Uri.encode(search)}" else ""),
+            (if (library != null) "&ParentId=$library" else "") + (if (search.isNotEmpty()) "&SearchTerm=${Uri.encode(search)}" else "") +
+            (if (genre.isNotEmpty()) "&Genres=${Uri.encode(genre)}" else ""),
     ))
+    suspend fun genres(library: String): List<String> = page(get("/Genres?userId={u}&ParentId=$library&SortBy=SortName")).items.map { it.title }.filter { it.isNotEmpty() }
     suspend fun episodes(series: String): List<NasItem> = page(get("/Shows/$series/Episodes?userId={u}")).items
 
     /** 封面接口不用登录，地址里不带令牌 */

@@ -6,6 +6,7 @@ import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.player.WatchCare
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.FirstPage
@@ -175,10 +176,11 @@ fun SettingsScreen() {
     }
 
     SettingsPage("设置", large = true) {
-        val styles = listOf(HomeStyle.NETFLIX, HomeStyle.CLASSIC, HomeStyle.SHELF)
+        val styles = listOf(HomeStyle.NETFLIX, HomeStyle.CLASSIC, HomeStyle.SHELF, HomeStyle.WALL)
         Group("外观", footer = when (HomeStyle.style) {
             HomeStyle.CLASSIC -> "红果：两列瀑布流、榜单按分区排，跟红果 App 一样。"
             HomeStyle.SHELF -> "专辑：一排影碟盒左右翻，点中间那盒播放。专辑架和播放页一直是夜晚色。"
+            HomeStyle.WALL -> "片塔：往哪个方向都能滑，上下挑片，左右转分类；停下来自动预览，点封面播放；双指捏合放大缩小，底部胶囊能静音、关自动播放、换分类和片源、看详情。"
             else -> "奈飞：大海报 + 一行一个榜单，横着滑。"
         }) {
             SettingRow(Icons.Filled.Contrast, GD.settingGray, "外观") {
@@ -186,7 +188,13 @@ fun SettingsScreen() {
             }
             Divider()
             SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页主题") {
-                MenuValue(listOf("奈飞", "红果", "专辑"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
+                MenuValue(listOf("奈飞", "红果", "专辑", "片塔"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
+            }
+            if (HomeStyle.style == HomeStyle.CLASSIC) {
+                Divider()
+                SettingRow(Icons.Filled.Leaderboard, GD.settingGray, "推荐榜卡", "真人剧 / 漫剧 / AI剧 顶部的前三名卡片") {
+                    Toggle("推荐榜卡", TopCardPrefs.on) { TopCardPrefs.on = it }
+                }
             }
         }
         Group("播放") {
