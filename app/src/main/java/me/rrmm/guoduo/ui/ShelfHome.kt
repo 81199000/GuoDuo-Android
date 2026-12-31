@@ -531,17 +531,19 @@ fun ShelfHome() {
     val position = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) { model.loadShelves(); loaded = true }
+    ReloadShelvesWithLibrary()
+    val shelvesReady = loaded && model.shelvesReady
 
     // 没选过：有观看记录先给继续观看，没有给今日热播
     val category = categories.firstOrNull { it.id == categoryId } ?: if (Offline.mode || model.history.isNotEmpty()) categories[0] else categories[2]
     val categoryIndex = categories.indexOf(category)
     fun itemsFor(c: ShelfCategory): List<ShelfItem>? = when (val k = c.kind) {
-        ShelfKind.Continue -> if (!loaded) null else model.history.take(30).map { h ->
+        ShelfKind.Continue -> if (!shelvesReady) null else model.history.take(30).map { h ->
             val ep = h.episodeIndex.coerceAtLeast(0) + 1
             ShelfItem(h.ref(), "", if (h.episodeCount > 0) "看到第${ep}集 / 共${h.episodeCount}集" else "看到第${ep}集",
                 resumeIndex = h.episodeIndex.coerceAtLeast(0), resumeMs = h.resumeMs())
         }
-        ShelfKind.Favorites -> if (!loaded) null else model.favorites.map { f ->
+        ShelfKind.Favorites -> if (!shelvesReady) null else model.favorites.map { f ->
             ShelfItem(f.ref(), "", if (f.episodeIndex >= 0 && f.lastEpisode > 0) "看到第${f.episodeIndex + 1}集" else if (f.episodeCount > 0) "共${f.episodeCount}集" else "追剧中")
         }
         ShelfKind.Offline -> Offline.playable.map { e ->

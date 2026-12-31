@@ -122,6 +122,7 @@ fun MineScreen() {
         if (loggedIn) try { profile = withContext(Dispatchers.IO) { Account.profile() } } catch (e: CancellationException) { throw e } catch (_: Throwable) { }
     }
 
+    ReloadShelvesWithLibrary()
     LaunchedEffect(version) {
         try { favorites = Api.favorites(); history = Api.history(); likes = Api.likes(); cache = Api.cacheBytes(context) }
         catch (e: CancellationException) { throw e } catch (_: Throwable) { }
@@ -216,7 +217,7 @@ fun MineScreen() {
                 }
             }
             if (cells.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
-                Text(shelf.empty, color = GD.text3, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
+                Text(if (HomeModel.shelvesReady || shelf == Shelf.Likes) shelf.empty else "正在同步云端记录…", color = GD.text3, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
             }
             // 同 iOS：默认只摆最近 6 部，其余折起来；管理时全显示
             val folded = !managing && !expanded && cells.size > FOLD_LIMIT

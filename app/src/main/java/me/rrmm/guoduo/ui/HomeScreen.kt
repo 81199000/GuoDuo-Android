@@ -103,6 +103,11 @@ import ink.pengfei.lvguo.net.Browse
 import ink.pengfei.lvguo.net.OtherSources
 import ink.pengfei.lvguo.net.RedFruitUserAgent
 import ink.pengfei.lvguo.store.Store
+import ink.pengfei.lvguo.net.LibrarySync
+import ink.pengfei.lvguo.net.Session
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.mutableIntStateOf
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -147,6 +152,8 @@ object HomeModel {
     /** 西饭 / 河马的题材：它们没有榜单目录，首页按题材一行一行排 */
     val genres = mutableStateMapOf<String, List<OtherSources.Genre>>()
     var history by mutableStateOf<List<Store.Item>>(emptyList())
+    /** 登录着时，云端历史 / 收藏拉回本地之前为 false（此时本地读到的空列表不算数） */
+    var cloudReady by mutableStateOf(false)
     var favorites by mutableStateOf<List<Store.Item>>(emptyList())
     private val inflight = HashSet<String>()
     /** 翻页游标（专辑首页滑到架尾续加载用）：下一页（红果 = 偏移量，西饭 / 河马 = 页码）、会话、还有没有 */
@@ -280,10 +287,35 @@ object HomeModel {
         load(zone.ifEmpty { "all" }, heroBoard(zone), force)
     }
 
+    /** 书架数据是否已经可信：没登录，或云端那一份已经拉回来（拉失败 / 超时也放行） */
+    val shelvesReady: Boolean get() = cloudReady || !Session.loggedIn()
+
     suspend fun loadShelves() {
         history = try { Api.history() } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
         favorites = try { Api.favorites() } catch (e: CancellationException) { throw e } catch (_: Throwable) { emptyList() }
     }
+}
+
+/**
+ * 读「继续观看 / 我的追剧」的页面都要挂上：刚开 App 时云端历史、收藏比首页第一次读本地晚到，
+ * 拉完要重读一遍；等云端的这段时间书架显示加载中，不显示「还没有」。
+ */
+@Composable
+internal fun ReloadShelvesWithLibrary() {
+    var tick by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) {
+        val library = Store.Listener { tick++ }
+        val login = Runnable { tick++ }
+        Store.listen(library); Session.listen(login)
+        LibrarySync.whenHistoryReady { tick++ }
+        onDispose { Store.unlisten(library); Session.unlisten(login) }
+    }
+    LaunchedEffect(tick) {
+        if (tick > 0) HomeModel.loadShelves()
+        if (LibrarySync.historyReady()) HomeModel.cloudReady = true
+    }
+    // 云端迟迟没回来也不能一直转圈
+    LaunchedEffect(Unit) { delay(8000); HomeModel.cloudReady = true }
 }
 
 /** 封面主色（整页染底色用）：取平均色，压暗、略提饱和，避免太亮抢海报 */
@@ -325,6 +357,7 @@ fun HomeScreen() {
     var tint by remember { mutableStateOf<Color?>(null) }
 
     LaunchedEffect(Unit) { model.loadShelves() }
+    ReloadShelvesWithLibrary()
     LaunchedEffect(zone) { list.scrollToItem(0); model.loadHero(zone) }
     val hero = model.rows[model.heroKey(zone)]?.firstOrNull()
     LaunchedEffect(hero?.seriesId) {
