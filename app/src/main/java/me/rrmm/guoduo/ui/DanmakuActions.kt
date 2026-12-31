@@ -98,6 +98,8 @@ object DanmakuHidden {
 /** 弹幕的点按菜单和发送，整个播放页一份。菜单：点赞 / 回复 / 加一 / 不喜欢 / 更多（复制、举报） */
 class DanmakuDeck(private val holder: PlayerHolder, private val scope: CoroutineScope, private val flash: (String, Long, Boolean) -> Unit) {
     internal val side = SideEngine()
+    /** 顶部飘入也整页共用一份，换集不清屏 */
+    internal val fly = DanmakuEngine()
     var port: DanmakuPort? = null
 
     var item by mutableStateOf<Bullet?>(null); private set

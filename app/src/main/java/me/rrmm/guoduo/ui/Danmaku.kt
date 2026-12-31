@@ -112,9 +112,9 @@ private val SIDE_MENU_BOTTOM = 150.dp
 private val SIDE_INTERVALS = floatArrayOf(1.8f, 0.9f, 0.6f)
 
 /** 一段文字，或者一个表情图 */
-private class Seg(val text: String?, val icon: Drawable?, val width: Float)
+internal class Seg(val text: String?, val icon: Drawable?, val width: Float)
 
-private class Flying(val bullet: Bullet, val segs: List<Seg>, val width: Float, val lane: Int, var born: Double, val speed: Float, val screen: Float) {
+internal class Flying(val bullet: Bullet, val segs: List<Seg>, val width: Float, val lane: Int, var born: Double, val speed: Float, val screen: Float) {
     /** 点开菜单时停在这一刻 */
     var heldAt: Double? = null
     /** 位置只跟视频时间走：暂停自然停住，倍速跟着快 */
@@ -156,7 +156,7 @@ private class DanmakuClock {
 }
 
 /** 排轨道的算法同 iOS DYDanmakuEngine：到点出场、每秒限量、10 秒内同内容去重、不追尾 */
-private class DanmakuEngine {
+internal class DanmakuEngine {
     private var queue: List<Bullet> = emptyList()
     private var cursor = 0
     val flying = ArrayList<Flying>()
@@ -193,10 +193,34 @@ private class DanmakuEngine {
         }, release = { f.heldAt?.let { f.born += lastT - it }; f.heldAt = null })
     }
 
-    fun load(items: List<Bullet>) { queue = items; lastT = -1.0; flying.clear(); lastShown.clear(); spawnedAt.clear(); cursor = 0 }
+    private var series: String? = null
+    private var owner: Any? = null
+    private var retiredAt = 0L
+    /** 刚换集：进度从上一集跳到这一集不算拖进度，屏上在飞的挪到新时间上接着飞 */
+    private var handing = false
 
-    private fun reset(t: Double) {
-        flying.clear(); lastShown.clear(); spawnedAt.clear()
+    /** 换到这一集：同一部剧屏上在飞的不清。弹幕层拆掉超过 1 秒的不接（关了弹幕再开，旧的不该回来） */
+    fun begin(seriesId: String, who: Any) {
+        if (series != seriesId || (retiredAt > 0 && System.nanoTime() - retiredAt > 1_000_000_000L)) flying.clear()
+        series = seriesId; owner = who; retiredAt = 0L; handing = true
+        queue = emptyList(); cursor = 0; lastShown.clear(); spawnedAt.clear()
+    }
+
+    /** 弹幕层拆掉了；已经交给下一集的不管 */
+    fun retire(who: Any) { if (owner === who) retiredAt = System.nanoTime() }
+
+    fun load(items: List<Bullet>) { queue = items; cursor = 0; lastShown.clear(); spawnedAt.clear(); handing = true }
+
+    /** 出场时刻整体挪到新的时间上，位置原地接上 */
+    private fun rebase(t: Double) {
+        if (lastT >= 0) { val shift = t - lastT; flying.forEach { f -> f.born += shift; f.heldAt = f.heldAt?.plus(shift) } } else flying.clear()
+        seek(t)
+    }
+
+    private fun reset(t: Double) { flying.clear(); seek(t) }
+
+    private fun seek(t: Double) {
+        lastShown.clear(); spawnedAt.clear()
         cursor = queue.indexOfFirst { it.offsetMs / 1000.0 >= t - 0.5 }.let { if (it < 0) queue.size else it }
     }
 
@@ -224,7 +248,8 @@ private class DanmakuEngine {
 
     fun step(t: Double, screen: Float, lanes: Int, perSecond: Int, paint: Paint, gap: Float, emojiSize: Float, pad: Float, icon: (String) -> Drawable?) {
         // 拖了进度（往回，或者一下跳出去好几秒）：清屏，从新位置接着发
-        if (lastT < 0 || t < lastT - 1.0 || t > lastT + 3.0) reset(t)
+        val jumped = lastT < 0 || t < lastT - 1.0 || t > lastT + 3.0
+        if (handing) { if (jumped || queue.isNotEmpty()) rebase(t); if (queue.isNotEmpty()) handing = false } else if (jumped) reset(t)
         lastT = t
         flying.removeAll { it.heldAt == null && (it.x(t) + it.width < 0f || it.lane >= lanes) }
         if (lanes <= 0) { while (cursor < queue.size && queue[cursor].offsetMs / 1000.0 <= t) cursor++; return }
@@ -413,7 +438,9 @@ private fun sideLayout(raw: String, paint: TextPaint, width: Int, icon: (String)
  */
 @Composable
 fun DanmakuLayer(deck: DanmakuDeck, holder: PlayerHolder, item: PlayItem, fullPane: Boolean, modifier: Modifier = Modifier, console: Boolean = false, menu: Boolean = false, capsule: Boolean = false, infoHeight: Int = 0) {
-    val engine = remember(item.key) { DanmakuEngine() }
+    val engine = deck.fly
+    val owner = remember(item.key) { Any().also { engine.begin(item.seriesId, it) } }
+    DisposableEffect(owner) { onDispose { engine.retire(owner) } }
     val side = deck.side
     remember(item.key) { side.begin(item.seriesId); item.key }
     var count by remember(item.key) { mutableIntStateOf(0) }
@@ -430,7 +457,7 @@ fun DanmakuLayer(deck: DanmakuDeck, holder: PlayerHolder, item: PlayItem, fullPa
     var frame by remember { mutableLongStateOf(0L) }
     val clock = remember(item.key) { DanmakuClock() }
     // 只在有弹幕而且在播的时候跑帧；暂停时停帧，屏上的留在原地。气泡要接着走完上一集留下的，没弹幕也跑
-    val running = (count > 0 || DanmakuPrefs.bubble) && holder.playing
+    val running = (count > 0 || DanmakuPrefs.bubble || engine.flying.isNotEmpty()) && holder.playing
     /** 暂停时删掉一条也要重画 */
     var redraw by remember { mutableIntStateOf(0) }
     LaunchedEffect(running) { clock.reset(); if (running) while (true) withFrameNanos { frame = it } }
