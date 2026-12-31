@@ -91,6 +91,8 @@ sealed interface Route {
     data class NasGrid(val library: String?, val title: String) : Route
     data class NasEpisodes(val series: me.rrmm.guoduo.data.NasItem) : Route
     data class Watch(val target: SourceTarget) : Route
+    data class VodBrowser(val site: me.rrmm.guoduo.data.VodSite) : Route
+    data class VodDetail(val item: me.rrmm.guoduo.data.VodItem) : Route
     data class External(val play: me.rrmm.guoduo.player.ExternalPlayback) : Route
     /** 红果首页进的排行榜；upcoming = 只看预约榜 */
     data class Rank(val zone: String = "all", val upcoming: Boolean = false) : Route
@@ -159,6 +161,8 @@ class Nav(private val stack: SnapshotStateList<Route>, private val homeTab: () -
     fun nasGrid(library: String?, title: String) = once(Route.NasGrid(library, title))
     fun nasEpisodes(i: me.rrmm.guoduo.data.NasItem) = once(Route.NasEpisodes(i))
     fun watch(t: SourceTarget) = once(Route.Watch(t))
+    fun vodBrowser(s: me.rrmm.guoduo.data.VodSite) = once(Route.VodBrowser(s))
+    fun vodDetail(v: me.rrmm.guoduo.data.VodItem) = once(Route.VodDetail(v))
     fun external(p: me.rrmm.guoduo.player.ExternalPlayback) = once(Route.External(p))
     fun back() { if (stack.isNotEmpty()) stack.removeAt(stack.lastIndex) }
     /** 从播放页看这部剧的详情：本来就是从详情进来的就退回去，不再叠一层 */
@@ -263,6 +267,8 @@ private fun Root(activity: Activity, stack: SnapshotStateList<Route>, tabState: 
                         is Route.NasGrid -> NasGridScreen(top.library, top.title)
                         is Route.NasEpisodes -> NasEpisodesScreen(top.series)
                         is Route.Watch -> SourcePlayerScreen(top.target)
+                        is Route.VodBrowser -> VodBrowserScreen(top.site)
+                        is Route.VodDetail -> VodDetailScreen(top.item)
                         is Route.External -> ExternalPlayerScreen(top.play)
                         is Route.Rank -> RankScreen(top)
                         is Route.Find -> FindScreen(top)

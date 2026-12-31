@@ -49,10 +49,14 @@ import me.rrmm.guoduo.data.LiveSource
 import me.rrmm.guoduo.data.LiveStore
 import me.rrmm.guoduo.data.NasHttp
 import me.rrmm.guoduo.data.NasItem
+import me.rrmm.guoduo.data.ShelfSources
+import me.rrmm.guoduo.data.SourceDetector
+import me.rrmm.guoduo.data.SourceFound
+import me.rrmm.guoduo.data.VodStore
 import me.rrmm.guoduo.data.sourceError
 import me.rrmm.guoduo.player.ExternalPlayback
 
-/** 我的 → 我的片源（同 iOS HGSourcesScreen）：自己添加的直播源 + 家里 NAS 的影库。果多不自带、不推荐任何源。 */
+/** 我的 → 我的片源（同 iOS HGSourcesScreen）：自己添加的影视接口、直播源 + 家里 NAS 的影库。果多不自带、不推荐任何源。 */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun SourcesScreen() {
@@ -60,9 +64,28 @@ fun SourcesScreen() {
     val clipboard = LocalClipboardManager.current
     var menu by remember { mutableStateOf<String?>(null) }
     var confirmOut by remember { mutableStateOf(false) }
+    // 刚连上、还没挑过影库：直接弹出来挑
+    var choosing by remember { mutableStateOf(Jellyfin.account != null && ShelfSources.needsChoice) }
+    if (choosing) LibraryPicker { choosing = false }
     TvPage("我的片源") {
-        Group("直播源", footer = "粘贴 m3u 或 m3u8 链接。长按可以删除。") {
-            LiveStore.sources.forEach { s ->
+        Group("添加", footer = "贴地址自动识别：影视接口（苹果CMS）、TVBox 配置、m3u 直播源、Jellyfin。") {
+            ActionRow("添加片源") { nav.addLive() }
+        }
+        if (VodStore.sites.isNotEmpty()) Group("影视", footer = "在首页「专辑」样式里点开底部分类，就能切到这些片源。长按可以删除。") {
+            VodStore.sites.forEachIndexed { i, s ->
+                if (i > 0) Divider()
+                Box(Modifier.combinedClickable(onLongClick = { menu = s.id }) { nav.vodBrowser(s) }) {
+                    SettingRow(Icons.Filled.VideoLibrary, if (s.problem == null) GD.settingBlue else GD.settingRed, s.name, s.problem ?: "${s.kinds.size} 个分类") { Chevron() }
+                    DropdownMenu(menu == s.id, onDismissRequest = { menu = null }) {
+                        DropdownMenuItem({ Text("复制链接") }, onClick = { clipboard.setText(AnnotatedString(s.api)); menu = null })
+                        DropdownMenuItem({ Text("删除", color = GD.settingRed) }, onClick = { menu = null; VodStore.remove(s) })
+                    }
+                }
+            }
+        }
+        if (LiveStore.sources.isNotEmpty()) Group("直播源", footer = "长按可以删除。") {
+            LiveStore.sources.forEachIndexed { i, s ->
+                if (i > 0) Divider()
                 Box(Modifier.combinedClickable(onLongClick = { menu = s.id }) { nav.channels(s) }) {
                     SettingRow(Icons.Filled.LiveTv, GD.settingOrange, s.name, s.host) { Chevron() }
                     DropdownMenu(menu == s.id, onDismissRequest = { menu = null }) {
@@ -70,14 +93,14 @@ fun SourcesScreen() {
                         DropdownMenuItem({ Text("删除", color = GD.settingRed) }, onClick = { menu = null; LiveStore.remove(s) })
                     }
                 }
-                Divider()
             }
-            ActionRow("添加直播源") { nav.addLive() }
         }
-        Group("NAS 影库", footer = "NAS 上要先装好 Jellyfin。手机和 NAS 在同一个 Wi-Fi 下就能看。") {
+        Group("NAS 影库", footer = "NAS 上要先装好 Jellyfin。手机和 NAS 在同一个 Wi-Fi 下就能看。放到首页的影库，在「专辑」样式的底部分类里选。") {
             val a = Jellyfin.account
             if (a != null) {
                 SettingRow(Icons.Filled.Storage, GD.settingBlue, a.server, a.userName, onClick = { nav.nas() }) { Chevron() }
+                Divider()
+                SettingRow(Icons.Filled.GridView, GD.settingGray, "放到首页的影库", ShelfSources.libraries.joinToString("、") { it.name }.ifEmpty { "不放" }, onClick = { choosing = true }) { Chevron() }
                 Divider()
                 ActionRow("断开连接", GD.settingRed) { confirmOut = true }
             } else ActionRow("连接 NAS（Jellyfin）") { nav.nasLogin() }
@@ -88,10 +111,49 @@ fun SourcesScreen() {
     if (confirmOut) AlertDialog(
         onDismissRequest = { confirmOut = false }, containerColor = GD.surface,
         text = { Text("断开后要重新登录才能看 NAS 上的片", color = GD.text) },
-        confirmButton = { TextButton({ confirmOut = false; Jellyfin.signOut() }) { Text("断开连接", color = GD.settingRed) } },
+        confirmButton = { TextButton({ confirmOut = false; Jellyfin.signOut(); ShelfSources.forgetNas() }) { Text("断开连接", color = GD.settingRed) } },
         dismissButton = { TextButton({ confirmOut = false }) { Text("取消", color = GD.text2) } },
     )
 }
+
+/** 挑哪些 NAS 影库放到首页专辑架；第一次默认全勾上 */
+@Composable
+private fun LibraryPicker(close: () -> Unit) {
+    var rows by remember { mutableStateOf<List<Pair<ShelfSources.Library, Int>>?>(null) }
+    var on by remember { mutableStateOf(ShelfSources.libraries.map { it.id }.toSet()) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            val out = Jellyfin.libraries().map { ShelfSources.Library(it.id, it.title) to Jellyfin.items(it.id, "", false, 0).total }.filter { it.second > 0 }
+            if (ShelfSources.needsChoice) on = out.map { it.first.id }.toSet()
+            rows = out
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { error = sourceError(e) }
+    }
+    AlertDialog(
+        onDismissRequest = close, containerColor = GD.surface, title = { Text("放到首页的影库", color = GD.text, fontSize = 18.sp) },
+        text = {
+            val r = rows
+            LazyColumn {
+                if (r == null) item { Text(error ?: "正在读取影库…", color = GD.text2) }
+                else {
+                    items(r) { (l, n) ->
+                        fun flip() { on = if (l.id in on) on - l.id else on + l.id }
+                        Row(Modifier.fillMaxWidth().clickable { flip() }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) { Text(l.name, color = GD.text, fontSize = 16.sp); Text("$n 部", color = GD.text3, fontSize = 12.sp) }
+                            Checkbox(l.id in on, { flip() }, colors = CheckboxDefaults.colors(checkedColor = GD.accent))
+                        }
+                    }
+                    item { Text(if (r.isEmpty()) "NAS 上还没有能看的影片" else "打开的影库会出现在首页专辑架，按题材分类。不想让别人看到的，关掉就行。", color = GD.text3, fontSize = 12.sp, modifier = Modifier.padding(top = 8.dp)) }
+                }
+            }
+        },
+        confirmButton = { TextButton({ ShelfSources.choose(rows!!.map { it.first }.filter { it.id in on }); close() }, enabled = rows != null) { Text("完成", color = if (rows != null) GD.accent else GD.text3) } },
+        dismissButton = { TextButton(close) { Text("取消", color = GD.text2) } },
+    )
+}
+
+@Composable
+internal fun SourceField(value: String, hint: String, modifier: Modifier = Modifier, onChange: (String) -> Unit) = Field(value, hint, modifier, onChange = onChange)
 
 @Composable
 private fun Field(value: String, hint: String, modifier: Modifier = Modifier, type: KeyboardType = KeyboardType.Text, secret: Boolean = false, trailing: @Composable () -> Unit = {}, onChange: (String) -> Unit) {
@@ -130,16 +192,33 @@ fun AddLiveScreen() {
     var name by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    TvPage("添加直播源") {
+    var done by remember { mutableStateOf(false) }
+    TvPage("添加片源") {
         Column(Modifier.padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field(url, "m3u / m3u8 链接", type = KeyboardType.Uri, trailing = {
+            Field(url, "粘贴片源地址", type = KeyboardType.Uri, trailing = {
                 Text("粘贴", color = GD.accent, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).clickable { clipboard.getText()?.text?.let { url = it.trim() } }.padding(8.dp))
             }) { url = it }
             Field(name, "名称（可不填）") { name = it }
-            MainButton("添加", busy, url.isNotBlank()) {
+            MainButton(if (done) "完成" else "识别并添加", busy, url.isNotBlank()) {
+                if (done) { nav.back(); return@MainButton }
                 busy = true; message = null
                 scope.launch {
-                    try { LiveStore.add(name, url); nav.back() } catch (e: CancellationException) { throw e } catch (e: Exception) { message = sourceError(e) }
+                    try {
+                        when (val hit = SourceDetector.detect(url, name.trim()) { message = it }) {
+                            is SourceFound.Live -> {
+                                LiveStore.add(name, SourceDetector.address(url) ?: url)
+                                message = "直播源，${hit.list.channels.size} 个频道，已添加"; done = true
+                            }
+                            is SourceFound.Vod -> {
+                                VodStore.add(hit.sites)
+                                val p = hit.sites.singleOrNull()?.problem
+                                message = if (p != null) "是影视接口，但现在用不了：$p。已记到列表里，不会出现在首页"
+                                    else "影视片源，已添加 ${hit.sites.size} 个站、${hit.sites.sumOf { it.kinds.size }} 个分类" + if (hit.note.isEmpty()) "" else "。${hit.note}"
+                                done = true
+                            }
+                            is SourceFound.Nas -> { App.prefs().edit().putString(Jellyfin.ADDRESS, hit.base).apply(); nav.back(); nav.nasLogin() }
+                        }
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) { message = sourceError(e) }
                     busy = false
                 }
             }

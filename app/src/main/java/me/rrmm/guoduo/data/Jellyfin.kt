@@ -137,11 +137,13 @@ object Jellyfin {
 
     suspend fun libraries(): List<NasItem> = page(get("/Users/{u}/Views")).items.filter { it.collection in setOf("movies", "tvshows", "homevideos", "mixed", null) }
     suspend fun resume(): List<NasItem> = page(get("/Users/{u}/Items/Resume?Limit=12&MediaTypes=Video")).items
-    suspend fun items(library: String?, search: String, byName: Boolean, start: Int): NasPage = page(get(
+    suspend fun items(library: String?, search: String, byName: Boolean, start: Int, genre: String = ""): NasPage = page(get(
         "/Users/{u}/Items?Recursive=true&IncludeItemTypes=Movie,Series,Video&Limit=60&StartIndex=$start" +
             (if (byName) "&SortBy=SortName&SortOrder=Ascending" else "&SortBy=DateCreated,SortName&SortOrder=Descending") +
-            (if (library != null) "&ParentId=$library" else "") + (if (search.isNotEmpty()) "&SearchTerm=${Uri.encode(search)}" else ""),
+            (if (library != null) "&ParentId=$library" else "") + (if (search.isNotEmpty()) "&SearchTerm=${Uri.encode(search)}" else "") +
+            (if (genre.isNotEmpty()) "&Genres=${Uri.encode(genre)}" else ""),
     ))
+    suspend fun genres(library: String): List<String> = page(get("/Genres?userId={u}&ParentId=$library&SortBy=SortName")).items.map { it.title }.filter { it.isNotEmpty() }
     suspend fun episodes(series: String): List<NasItem> = page(get("/Shows/$series/Episodes?userId={u}")).items
 
     /** 封面接口不用登录，地址里不带令牌 */
