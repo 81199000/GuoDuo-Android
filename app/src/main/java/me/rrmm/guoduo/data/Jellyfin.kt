@@ -67,7 +67,7 @@ object Jellyfin {
 
     class Quick(val base: String, val server: String, val secret: String, val code: String)
 
-    private suspend fun probe(raw: String): Pair<String, String> {
+    internal suspend fun probe(raw: String): Pair<String, String> {
         val base = normalize(raw) ?: throw SourceException("地址不对，例如 192.168.1.10:8096")
         val d = try { JSONObject(send(base, "/System/Info/Public", null)) }
         catch (_: NasHttp) { throw SourceException("这个地址上没找到 Jellyfin") }
