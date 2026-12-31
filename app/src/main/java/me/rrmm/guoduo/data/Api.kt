@@ -45,7 +45,17 @@ data class PlayItem(
 
 data class PlaySource(val url: String, val vid: String, val definition: String, val available: List<String>)
 
-data class Comment(val id: String, val user: String, val avatar: String, val text: String, val likes: Long)
+data class CommentImage(val url: String, val width: Int, val height: Int)
+data class Comment(
+    val id: String, val user: String, val avatar: String, val text: String, val likes: Long,
+    val userId: String = "", val liked: Boolean = false, val created: Long = 0, val replies: Int = 0,
+    val images: List<CommentImage> = emptyList(), val replyTo: String = "",
+) {
+    /** 核心给了真编号才能点赞、回复 */
+    val real: Boolean get() = id.isNotEmpty() && id.all { it.isDigit() }
+}
+/** 正在回复谁：comment 是楼主那条，reply 是楼里被回复的那条 */
+data class ReplyTarget(val comment: String, val reply: Comment?, val name: String)
 data class CommentPage(val items: List<Comment>, val total: Long, val next: String, val more: Boolean)
 data class SeriesInfo(val heat: String, val plays: Long, val followers: Long, val badge: String, val rating: String, val status: String, val actors: String, val original: String, val author: AuthorRef? = null)
 
@@ -243,14 +253,53 @@ object Api {
     }
 
     /** 这一集的评论。vid 还没拿到时核心会退到第 1 集 */
+    private fun comment(o: JSONObject): Comment {
+        val pics = o.optJSONArray("images")
+        return Comment(
+            o.optString("id"), o.optString("user"), o.optString("avatar"), o.optString("text"), o.optLong("likes"),
+            userId = o.optString("userId"), liked = o.optBoolean("liked"), created = o.optLong("created"), replies = o.optInt("replyCount"),
+            images = (0 until (pics?.length() ?: 0)).mapNotNull { pics?.optJSONObject(it) }
+                .map { CommentImage(it.optString("url"), it.optInt("width"), it.optInt("height")) }.filter { it.url.isNotEmpty() },
+            replyTo = o.optString("replyTo"),
+        )
+    }
+
+    private fun commentPage(res: JSONObject): CommentPage {
+        val rows = res.optJSONArray("items")
+        val items = (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it) }.map(::comment)
+            .filter { it.id.isNotEmpty() && (it.text.isNotBlank() || it.images.isNotEmpty()) }
+        return CommentPage(items, res.optLong("comment_cnt", res.optLong("total")), res.optString("cursor"), res.optBoolean("has_more"))
+    }
+
+    /** 评论挂在分集上，没有分集编号就用第 1 集的 */
+    private fun commentVid(seriesId: String, vid: String?): String =
+        vid?.takeIf { it.isNotEmpty() } ?: Repo.detail(seriesId)?.episodes?.firstOrNull()?.vid ?: ""
+
     suspend fun comments(seriesId: String, vid: String?, cursor: String): CommentPage = io {
-        val res = Browse.comments(seriesId, vid ?: "", cursor)
-        val rows = res.optJSONArray("comment")
-        val items = (0 until (rows?.length() ?: 0)).mapNotNull { rows?.optJSONObject(it) }.map {
-            val user = it.optJSONObject("user_info")
-            Comment(it.optString("comment_id"), user?.optString("user_name") ?: "观众", user?.optString("user_avatar") ?: "", Browse.commentText(it), it.optLong("digg_count"))
-        }.filter { it.text.isNotBlank() }
-        CommentPage(items, res.optLong("comment_cnt"), res.optString("next_offset"), res.optBoolean("has_more"))
+        commentPage(CoreBridge.call("comments", JSONObject().put("id", seriesId).put("vid", commentVid(seriesId, vid)).put("cursor", cursor)))
+    }
+
+    suspend fun commentReplies(seriesId: String, vid: String?, commentId: String, cursor: String): CommentPage = io {
+        commentPage(CoreBridge.call("comments.replies", JSONObject().put("seriesId", seriesId).put("vid", commentVid(seriesId, vid)).put("commentId", commentId).put("cursor", cursor)))
+    }
+
+    suspend fun likeComment(id: String, liked: Boolean, isReply: Boolean) {
+        io { CoreBridge.call("comments.like", JSONObject().put("commentId", id).put("liked", liked).put("isReply", isReply)) }
+    }
+
+    /** to 有值 = 回复；jpeg 是要带的那张图 */
+    suspend fun sendComment(seriesId: String, vid: String?, text: String, jpeg: ByteArray?, to: ReplyTarget?): Comment = io {
+        val p = JSONObject().put("id", seriesId).put("seriesId", seriesId).put("vid", commentVid(seriesId, vid)).put("text", text)
+        if (jpeg != null) {
+            val data = android.util.Base64.encodeToString(jpeg, android.util.Base64.NO_WRAP)
+            val up = CoreBridge.call("comments.upload", JSONObject().put("data", data).put("name", "comment.jpg").put("mime", "image/jpeg"))
+            p.put("images", org.json.JSONArray().put(up))
+        }
+        if (to != null) {
+            p.put("commentId", to.comment)
+            to.reply?.let { p.put("replyId", it.id).put("userId", it.userId) }
+        }
+        comment(CoreBridge.call(if (to == null) "comments.send" else "comments.reply", p))
     }
 
     suspend fun history(): List<Store.Item> = io { Store.history() }
@@ -267,11 +316,28 @@ object Api {
         val out = (0 until arr.length()).mapNotNull { i ->
             val o = arr.optJSONObject(i) ?: return@mapNotNull null
             val text = o.optString("text").replace(Regex("[\\r\\n]+"), " ").trim()
-            if (text.isEmpty()) null else Bullet(text, o.optLong("offsetMs", 0L).coerceAtLeast(0L))
+            if (text.isEmpty()) null else Bullet(text, o.optLong("offsetMs", 0L).coerceAtLeast(0L), o.optString("id"), o.optLong("likes"), o.optBoolean("liked"))
         }.sortedBy { it.offsetMs }
         android.util.Log.i("GuoDuo", "弹幕 ${out.size} 条 vid=$vid")
         out
     }
+
+    /** 发弹幕，回（弹幕编号, 红果给的状态）。addOneParent = 跟着哪条加一 */
+    suspend fun sendDanmaku(seriesId: String, vid: String, text: String, offsetMs: Long, addOneParent: String = ""): Pair<String, Int> = io {
+        val r = CoreBridge.call("danmaku.send", JSONObject().put("id", seriesId).put("vid", vid).put("text", text).put("offsetMs", offsetMs).put("addOneParent", addOneParent))
+        android.util.Log.i("GuoDuo", "发弹幕 已提交 状态=${r.optInt("status", -1)}")
+        (r.optJSONObject("item")?.optString("id") ?: "") to r.optInt("status", -1)
+    }
+
+    /** 对一条弹幕：like / dislike / addOne / report / reply */
+    suspend fun danmakuAct(kind: String, on: Boolean, b: Bullet, seriesId: String, vid: String, extra: Map<String, Any> = emptyMap()) {
+        io {
+            val p = JSONObject().put("kind", kind).put("on", on).put("commentId", b.id).put("id", seriesId).put("vid", vid).put("text", b.text)
+            extra.forEach { (k, v) -> p.put(k, v) }
+            CoreBridge.call("danmaku.act", p)
+        }
+    }
+
     /** 从书架里删一条：key = history / fav / like */
     suspend fun remove(key: String, id: String) = io { Store.remove(key, id) }
 
@@ -312,4 +378,4 @@ object Api {
 }
 
 /** 一条弹幕：内容 + 在这一集的第几毫秒出场 */
-class Bullet(val text: String, val offsetMs: Long)
+class Bullet(val text: String, val offsetMs: Long, val id: String = "", val likes: Long = 0, val liked: Boolean = false, val mine: Boolean = false)

@@ -33,6 +33,8 @@ class MediaGestures(
     /** 触控板：单击马上生效（双击时由调用方撤回）；画面上：等一下确认不是双击 */
     val immediateTap: Boolean = false,
     val onTap: () -> Unit,
+    /** 手指刚落下的位置 */
+    val onTouch: ((Offset) -> Unit)? = null,
     val onDoubleTap: () -> Unit,
     val onHold: (Boolean) -> Unit,
     val onHoldLock: (down: Boolean) -> Unit,
@@ -82,6 +84,7 @@ private suspend fun PointerInputScope.detect(gestures: () -> MediaGestures, buzz
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             val g = gestures()
+            g.onTouch?.invoke(down.position)
             val slop = viewConfiguration.touchSlop
             var now = down.uptimeMillis
             var mode = Mode.Idle

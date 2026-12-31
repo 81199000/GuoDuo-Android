@@ -142,7 +142,7 @@ private fun RowScope.BarButton(icon: ImageVector, text: String, tint: Color, nam
 
 /** 底排上面的剧名、集数、简介（跟着这一屏一起滑走）。 */
 @Composable
-fun PageInfo(item: PlayItem, series: Boolean, onHeight: (Int) -> Unit = {}) {
+fun PageInfo(item: PlayItem, series: Boolean, onDanmaku: (() -> Unit)? = null, onHeight: (Int) -> Unit = {}) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(
@@ -154,6 +154,7 @@ fun PageInfo(item: PlayItem, series: Boolean, onHeight: (Int) -> Unit = {}) {
                 ),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (onDanmaku != null) Box(Modifier.padding(bottom = 2.dp)) { DanmakuEntryButton(onDanmaku) }
             Text(item.title, color = GD.onMedia, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, shadow = labelShadow))
             Text(
                 if (series) "第 ${item.number} 集 · 共 ${item.total} 集" else "推荐 · 第 ${item.number} 集",

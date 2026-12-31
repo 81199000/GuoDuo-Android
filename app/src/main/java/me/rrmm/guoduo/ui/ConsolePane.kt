@@ -114,7 +114,9 @@ fun ConsolePane(
                     MediaGestures(
                         // 防误触的按钮就在正中：等一下确认不是双击再出，免得双击的第二下点到它
                         immediateTap = !TapGuard.on,
+                        onTouch = { ui.danmaku.touch(it) },
                         onTap = {
+                            if (ui.danmaku.tap()) tapToggled = false else
                             // 有展开的选项块时先收选项，不顺手暂停
                             if (ui.sub != null) { ui.sub = null; tapToggled = false } else { ui.tap(); tapToggled = !TapGuard.on }
                         },
@@ -159,7 +161,7 @@ fun ConsolePane(
         val playing = holder.current ?: item
         if (DanmakuPrefs.on && DanmakuPrefs.inConsole && !locked && !ui.seeking && playing != null) {
             val bottom = with(LocalDensity.current) { if (showButtons) buttonsHeight.toDp() else 0.dp }
-            DanmakuLayer(holder, playing, fullPane = true, console = true, modifier = Modifier.padding(bottom = bottom))
+            DanmakuLayer(ui.danmaku, holder, playing, fullPane = true, console = true, modifier = Modifier.padding(bottom = bottom))
         }
         when {
             locked -> Row(

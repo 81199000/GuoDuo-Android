@@ -342,6 +342,8 @@ object GestureHint {
 enum class MoreSub { Quality, Rate, Danmaku, Cast, Sleep }
 
 class PlayerUi(val holder: PlayerHolder, private val scope: CoroutineScope) {
+    /** 弹幕的点按菜单和发送 */
+    val danmaku = DanmakuDeck(holder, scope) { text, ms, solid -> flash(text, ms, solid) }
     /** 沉浸式藏菜单中 */
     var clean by mutableStateOf(Immersive.on && Immersive.lastClean)
     var more by mutableStateOf(false)
@@ -901,6 +903,7 @@ fun PlayerPager(
     GestureGuideHost(eligible = holder.firstFrame && !tabletop && !pip)
     }
     if (ui.cast && !tabletop && !pip) CastSheet(ui)
+    if (!pip) DanmakuDialogs(ui.danmaku) { ui.flash(it) }
 }
 
 /** 画面这一块：翻页的视频 + 叠在上面的菜单。console = 桌面姿态的上半屏，菜单都在下半屏的触控板上。 */
@@ -917,7 +920,9 @@ private fun VideoArea(
             Box(Modifier.fillMaxSize()) {
                 var infoHeight by remember(item.key) { mutableIntStateOf(0) }   // 剧名区从屏幕底边算起有多高，侧边弹幕要让开
                 VideoPage(item, ui, console, infoHeight, onBack, onDetail, onEpisodes)
-                AnimatedVisibility(chrome && (!ui.minimal || holder.userPaused), Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PageInfo(item, series) { infoHeight = it } }
+                AnimatedVisibility(chrome && (!ui.minimal || holder.userPaused), Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) {
+                    PageInfo(item, series, onDanmaku = if (DanmakuPrefs.entry && !OtherSources.`is`(item.seriesId)) ({ ui.danmaku.openComposer() }) else null) { infoHeight = it }
+                }
             }
         }
         AnimatedVisibility(chrome, Modifier.then(SideSafe), enter = fadeIn(), exit = fadeOut()) { PlayerChrome(ui, onEpisodes) }
@@ -961,8 +966,9 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
             // 桌面姿态手都放在下半屏的触控板上，画面不接手势，只留上下滑翻页
             if (!isCurrent || console) Modifier else Modifier.mediaGestures {
                 MediaGestures(
-                    onTap = { ui.tap() },
-                    onDoubleTap = { ui.tapButton = false; ui.doubleTapLike() },
+                    onTouch = { ui.danmaku.touch(it) },
+                    onTap = { if (!ui.danmaku.tap()) ui.tap() },
+                    onDoubleTap = { ui.danmaku.close(); ui.tapButton = false; ui.doubleTapLike() },
                     onHold = { holder.boost(it) },
                     onHoldLock = { down -> if (down) holder.lockBoost() else holder.unlockBoost() },
                     onSeekStart = { ui.seekStart() },
@@ -1013,7 +1019,7 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
             Image(remember(held) { held.image.asImageBitmap() }, contentDescription = null, contentScale = ContentScale.FillBounds, modifier = Modifier.requiredSize(w, h))
         } else if (!isCurrent || (!holder.firstFrame && (slow || swiped[0])) || (swiped[0] && coverUp)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
-        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(holder, item, fullPane = console,
+        if (isCurrent && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(ui.danmaku, holder, item, fullPane = console,
             menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused),
             capsule = !console && !(ui.clean && !holder.userPaused), infoHeight = infoHeight)
         if (isCurrent) {

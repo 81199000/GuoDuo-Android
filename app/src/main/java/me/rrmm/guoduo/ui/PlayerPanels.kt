@@ -1,5 +1,7 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPictureAlt
@@ -145,7 +147,7 @@ private fun Option(text: String, on: Boolean, onClick: () -> Unit) {
 /** 清晰度 / 倍速点开后展开的选项块 */
 @Composable
 fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeight: Dp = Dp.Unspecified, console: Boolean = false) {
-    if (sub == MoreSub.Danmaku) { DanmakuOptions(modifier, maxHeight, console); return }
+    if (sub == MoreSub.Danmaku) { DanmakuOptions(ui, modifier, maxHeight, console); return }
     if (sub == MoreSub.Sleep) { SleepOptions(modifier); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
@@ -178,12 +180,12 @@ private fun SleepOptions(modifier: Modifier) {
 }
 
 /**
- * 弹幕选项：开关 + 密度 / 不透明度 / 字号 / 显示行数 / 显示位置，标签在左、选项在右。
+ * 弹幕选项：开关 + 密度 / 不透明度 / 字号 / 显示位置 / 显示行数，标签在左、选项在右。
  * 每一行的各档平分这一行的宽度，面板再窄也不会伸出屏幕；够宽（每列放得下 5 档）才排两列，矮面板里也能一眼看全；还放不下就竖着滚。
  * console = 桌面姿态的触控板：多一行「位置 影片区 / 触控板」（同 iOS）。
  */
 @Composable
-private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp, console: Boolean) {
+private fun DanmakuOptions(ui: PlayerUi, modifier: Modifier, maxHeight: Dp, console: Boolean) {
     val on = DanmakuPrefs.on
     BoxWithConstraints(modifier.fillMaxWidth().tile(false).heightIn(max = maxHeight)) {
         val wide = maxWidth >= 640.dp
@@ -199,20 +201,20 @@ private fun DanmakuOptions(modifier: Modifier, maxHeight: Dp, console: Boolean) 
                     modifier = Modifier.semantics { contentDescription = if (on) "弹幕开关 开" else "弹幕开关 关" },
                 )
             }
+            if (ui.social) Pill("发一条弹幕", false, Modifier.fillMaxWidth()) { ui.danmaku.openComposer() }
             Column(Modifier.alpha(if (on) 1f else 0.45f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (console) OptionRow("位置", DanmakuPrefs.AREAS, if (DanmakuPrefs.inConsole) 1 else 0, on, Modifier.semantics { contentDescription = "弹幕位置" }) { v -> DanmakuPrefs.inConsole = v == 1 }
                 val density: @Composable (Modifier) -> Unit = { OptionRow("密度", DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on, it) { v -> DanmakuPrefs.density = v } }
                 val opacity: @Composable (Modifier) -> Unit = { OptionRow("不透明度", DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on, it) { v -> DanmakuPrefs.opacity = v } }
                 val font: @Composable (Modifier) -> Unit = { OptionRow("字号", DanmakuPrefs.FONTS, DanmakuPrefs.font, on, it) { v -> DanmakuPrefs.font = v } }
-                val lines: @Composable (Modifier) -> Unit = { OptionRow("显示行数", DanmakuPrefs.LINES, DanmakuPrefs.lines, on, it) { v -> DanmakuPrefs.lines = v } }
-                val place: @Composable (Modifier) -> Unit = { OptionRow("显示位置", DanmakuPrefs.PLACES, DanmakuPrefs.place, on, it) { v -> DanmakuPrefs.place = v } }
-                val side: @Composable (Modifier) -> Unit = { OptionRow("竖屏剧横着看", DanmakuPrefs.SIDES, DanmakuPrefs.side, on, it) { v -> DanmakuPrefs.side = v } }
+                val lines: @Composable (Modifier) -> Unit = { OptionRow("显示行数", DanmakuPrefs.lineOptions, DanmakuPrefs.lineIndex, on, it) { v -> DanmakuPrefs.lineIndex = v } }
+                val place: @Composable (Modifier) -> Unit = { OptionRow("显示位置", DanmakuPrefs.STYLES, DanmakuPrefs.style, on, it) { v -> DanmakuPrefs.style = v } }
                 if (wide) {
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { density(Modifier.weight(1f)); opacity(Modifier.weight(1f)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { font(Modifier.weight(1f)); lines(Modifier.weight(1f)) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { place(Modifier.weight(1f)); side(Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { font(Modifier.weight(1f)); place(Modifier.weight(1f)) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) { lines(Modifier.weight(1f)); Spacer(Modifier.weight(1f)) }
                 } else {
-                    density(Modifier); opacity(Modifier); font(Modifier); lines(Modifier); place(Modifier); side(Modifier)
+                    density(Modifier); opacity(Modifier); font(Modifier); place(Modifier); lines(Modifier)
                 }
             }
         }
@@ -244,11 +246,6 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 // MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
 
 fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit): List<NavMoreItem> = buildList {
-    if (ui.social) {
-        add(NavMoreItem("like", if (ui.liked) "已点赞" else "点赞", if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, on = ui.liked, closes = false) { ui.toggleLike() })
-        add(NavMoreItem("comments", "评论", Icons.Outlined.Sms) { ui.comments = true })
-    }
-    add(NavMoreItem("favorite", if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) Icons.Filled.Star else Icons.Filled.StarBorder, on = ui.favorite, closes = false) { ui.toggleFavorite() })
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
@@ -256,6 +253,10 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     add(NavMoreItem("quality", qualityLabel(ui), Icons.Filled.Hd, closes = false) { ui.sub = MoreSub.Quality })
     add(NavMoreItem("rate", rateLabel(ui), Icons.Filled.Speed, on = ui.holder.rate != 1f, closes = false) { ui.sub = MoreSub.Rate })
     add(NavMoreItem("danmaku", if (DanmakuPrefs.on) "弹幕" else "弹幕关", if (DanmakuPrefs.on) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff, on = DanmakuPrefs.on, closes = false) { ui.sub = MoreSub.Danmaku })
+    if (ui.social) add(NavMoreItem("danmakuEntry", "弹幕按钮", if (DanmakuPrefs.entry) Icons.Filled.ChatBubble else Icons.Filled.ChatBubbleOutline, on = DanmakuPrefs.entry) {
+        DanmakuPrefs.entry = !DanmakuPrefs.entry
+        ui.flash(if (DanmakuPrefs.entry) "弹幕按钮：开" else "弹幕按钮：关")
+    })
     add(NavMoreItem("sleep", SleepTimer.title, Icons.Filled.Timer, on = SleepTimer.active, closes = false) { ui.sub = MoreSub.Sleep })
     add(NavMoreItem("minimal", if (ui.minimal) "退出极简" else "极简模式", Icons.Filled.CropPortrait, on = ui.minimal) { ui.toggleMinimal() })
     add(NavMoreItem("guard", "防误触", Icons.Filled.DoNotTouch, on = TapGuard.on) { ui.toggleTapGuard() })
@@ -341,9 +342,8 @@ private fun MenuDanmaku() {
         MenuHint("密度"); MenuPills(DanmakuPrefs.DENSITIES, DanmakuPrefs.density, on) { DanmakuPrefs.density = it }
         MenuHint("不透明度"); MenuPills(DanmakuPrefs.OPACITIES, DanmakuPrefs.opacity, on) { DanmakuPrefs.opacity = it }
         MenuHint("字号"); MenuPills(DanmakuPrefs.FONTS, DanmakuPrefs.font, on) { DanmakuPrefs.font = it }
-        MenuHint("显示行数"); MenuPills(DanmakuPrefs.LINES, DanmakuPrefs.lines, on) { DanmakuPrefs.lines = it }
-        MenuHint("显示位置"); MenuPills(DanmakuPrefs.PLACES, DanmakuPrefs.place, on) { DanmakuPrefs.place = it }
-        MenuHint("竖屏剧横着看"); MenuPills(DanmakuPrefs.SIDES, DanmakuPrefs.side, on) { DanmakuPrefs.side = it }
+        MenuHint("显示位置"); MenuPills(DanmakuPrefs.STYLES, DanmakuPrefs.style, on) { DanmakuPrefs.style = it }
+        MenuHint("显示行数"); MenuPills(DanmakuPrefs.lineOptions, DanmakuPrefs.lineIndex, on) { DanmakuPrefs.lineIndex = it }
     }
 }
 
@@ -440,92 +440,4 @@ fun Modifier.twoFingerSwipeClose(rightOnly: Boolean = false, onClose: () -> Unit
     }
 }
 
-@Composable
-fun CommentPanel(item: PlayItem, vid: String?, fillsPane: Boolean, atTop: Boolean = true, onClose: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val rows = remember(item.key) { mutableStateListOf<Comment>() }
-    var total by remember(item.key) { mutableStateOf<Long?>(null) }
-    var cursor by remember(item.key) { mutableStateOf("") }
-    var more by remember(item.key) { mutableStateOf(false) }
-    var loading by remember(item.key) { mutableStateOf(false) }
-    var loaded by remember(item.key) { mutableStateOf(false) }
-    var error by remember(item.key) { mutableStateOf<String?>(null) }
-    val close by rememberUpdatedState(onClose)
-
-    suspend fun load() {
-        if (loading) return
-        loading = true; error = null
-        try {
-            val page = Api.comments(item.seriesId, vid ?: item.vid, cursor)
-            val known = rows.mapTo(HashSet()) { it.id }
-            rows.addAll(page.items.filter { known.add(it.id) })
-            if (page.total > 0) total = page.total
-            cursor = page.next
-            more = page.more && page.next.isNotEmpty() && page.items.isNotEmpty()
-            loaded = true
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Throwable) {
-            error = e.readable()
-        } finally {
-            loading = false
-        }
-    }
-    LaunchedEffect(item.key, vid) { if (!loaded) load() }
-
-    Column(
-        Modifier.fillMaxSize().then(if (fillsPane) Modifier.background(GD.surface) else Modifier)
-            // 下半屏（桌面姿态）不挨着状态栏，不用再让一截
-            .then(if (fillsPane && atTop) Modifier.statusBarsPadding() else Modifier)
-            .twoFingerSwipeClose { close() },
-    ) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(if ((total ?: 0) > 0) "评论 $total" else "评论", color = GD.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            IconButton(onClick = onClose) { Icon(Icons.Filled.Close, contentDescription = "收起评论", tint = GD.text2) }
-        }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(rows, key = { it.id }) { c ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Cover(c.avatar, Modifier.size(34.dp).clip(CircleShape), requestWidthPx = 96)
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(c.user, color = GD.text2, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(c.text, color = GD.text, fontSize = 15.sp, lineHeight = 21.sp)
-                    }
-                    if (c.likes > 0) Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(Icons.Filled.FavoriteBorder, contentDescription = null, tint = GD.text3, modifier = Modifier.size(16.dp))
-                        Text(countText(c.likes), color = GD.text3, fontSize = 11.sp)
-                    }
-                }
-            }
-            item {
-                Box(Modifier.fillMaxWidth().heightIn(min = 44.dp), contentAlignment = Alignment.Center) {
-                    val message = error
-                    when {
-                        message != null -> Text("$message　点这里重试", color = GD.text2, fontSize = 13.sp, modifier = Modifier.clickable { scope.launch { load() } })
-                        loaded && rows.isEmpty() -> Text("本集还没有评论", color = GD.text2, fontSize = 13.sp)
-                        more || !loaded -> {
-                            CircularProgressIndicator(color = GD.text2, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
-                            if (loaded) LaunchedEffect(cursor) { load() }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
 fun countText(n: Long): String = if (n >= 10_000) "%.1f万".format(n / 10_000.0) else n.toString()
-
-/** 窄屏上评论从底下弹出来，占屏高 62%（同 iOS DYBottomSheetKind.comments），点外面收起 */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun CommentSheet(item: PlayItem, vid: String?, onClose: () -> Unit) {
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = GD.surface, scrimColor = Color.Transparent,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-    ) {
-        Box(Modifier.fillMaxWidth().fillMaxHeight(0.62f)) { CommentPanel(item, vid, fillsPane = false, onClose = onClose) }
-    }
-}

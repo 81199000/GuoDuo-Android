@@ -1,5 +1,6 @@
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.ChatBubble
 import androidx.compose.material.icons.filled.SmartDisplay
 import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.player.WatchCare
@@ -328,21 +329,23 @@ private fun PlaybackSettings() {
 /** 设置 → 弹幕 */
 @Composable
 private fun DanmakuSettings() {
-    Group("弹幕", footer = "密度、不透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
+    val note = if (DanmakuPrefs.bubble) "气泡弹幕：不管横屏竖屏，弹幕都从左下角一条条往上顶；横屏看竖屏剧时放在画面左边的空白处。行数选「自动」就按屏幕高度算能放几行。"
+        else "顶部飘入：弹幕从画面上方横着飘过。"
+    Group("弹幕", footer = note + "行数两种位置各记各的，切过去就换成那一种上次选的行数。\n密度、不透明度、字号在播放页「更多 → 弹幕」里调。西饭 / 河马片源没有弹幕。") {
         SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "弹幕") {
             Toggle("弹幕", DanmakuPrefs.on) { DanmakuPrefs.on = it }
         }
         Divider()
-        SettingRow(Icons.Filled.FormatListNumbered, GD.settingOrange, "弹幕显示行数") {
-            MenuValue(DanmakuPrefs.LINES, DanmakuPrefs.lines) { DanmakuPrefs.lines = it }
+        SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "显示位置") {
+            MenuValue(DanmakuPrefs.STYLES, DanmakuPrefs.style) { DanmakuPrefs.style = it }
         }
         Divider()
-        SettingRow(Icons.Filled.SwapVert, GD.settingOrange, "弹幕显示位置") {
-            MenuValue(DanmakuPrefs.PLACES, DanmakuPrefs.place) { DanmakuPrefs.place = it }
+        SettingRow(Icons.Filled.FormatListNumbered, GD.settingOrange, "显示行数") {
+            MenuValue(DanmakuPrefs.lineOptions, DanmakuPrefs.lineIndex) { DanmakuPrefs.lineIndex = it }
         }
         Divider()
-        SettingRow(Icons.Filled.Subtitles, GD.settingOrange, "竖屏剧横着看") {
-            MenuValue(DanmakuPrefs.SIDES, DanmakuPrefs.side) { DanmakuPrefs.side = it }
+        SettingRow(Icons.Filled.ChatBubble, GD.settingOrange, "「弹」按钮", "在剧名上方显示发弹幕按钮") {
+            Toggle("「弹」按钮", DanmakuPrefs.entry) { DanmakuPrefs.entry = it }
         }
     }
 }
