@@ -6,6 +6,7 @@ import me.rrmm.guoduo.player.Listen
 import me.rrmm.guoduo.player.WatchCare
 import androidx.compose.material.icons.filled.DonutLarge
 import androidx.compose.material.icons.filled.CenterFocusStrong
+import androidx.compose.material.icons.filled.Leaderboard
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.ViewSidebar
 import androidx.compose.material.icons.filled.FirstPage
@@ -187,6 +188,12 @@ fun SettingsScreen() {
             Divider()
             SettingRow(Icons.Filled.Dashboard, GD.settingBlue, "首页主题") {
                 MenuValue(listOf("奈飞", "红果", "专辑"), styles.indexOf(HomeStyle.style).coerceAtLeast(0)) { HomeStyle.set(styles[it]) }
+            }
+            if (HomeStyle.style == HomeStyle.CLASSIC) {
+                Divider()
+                SettingRow(Icons.Filled.Leaderboard, GD.settingGray, "推荐榜卡", "真人剧 / 漫剧 / AI剧 顶部的前三名卡片") {
+                    Toggle("推荐榜卡", TopCardPrefs.on) { TopCardPrefs.on = it }
+                }
             }
         }
         Group("播放") {
