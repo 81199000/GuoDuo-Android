@@ -98,6 +98,12 @@ object MediaCache {
         .setCacheKeyFactory { spec -> key(spec.uri) }
         .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
+    /** 我的片源直接走网络，不缓存 */
+    fun direct(context: Context): DataSource.Factory = DefaultDataSource.Factory(
+        context.applicationContext,
+        DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Linux; Android) AppleWebKit/537.36").setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000),
+    )
+
     /** 投屏转发用：离线文件直接读，其余跟播放器走同一份缓存 */
     fun reader(context: Context, url: String): DataSource =
         if (url.startsWith("file:")) androidx.media3.datasource.FileDataSource() else factory(context).createDataSource()

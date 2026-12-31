@@ -6,6 +6,7 @@ import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.material.icons.filled.Audiotrack
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material3.Switch
@@ -126,6 +127,7 @@ fun WideButton(icon: ImageVector, title: String, modifier: Modifier = Modifier, 
 
 @Composable
 fun SocialRow(ui: PlayerUi, modifier: Modifier = Modifier) {
+    if (ui.external != null) return
     Row(modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (ui.social) {
             WideButton(if (ui.liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, ui.likeLabel, Modifier.weight(1f), if (ui.liked) GD.accent else GD.text) { ui.toggleLike() }
@@ -150,7 +152,7 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
     if (sub == MoreSub.Danmaku) { DanmakuOptions(ui, modifier, maxHeight, console); return }
     if (sub == MoreSub.Sleep) { SleepOptions(modifier); return }
     Column(modifier.fillMaxWidth().tile(false).padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(if (sub == MoreSub.Quality) "清晰度" else "倍速", color = GD.text2, fontSize = 12.sp)
+        Text(sub.title, color = GD.text2, fontSize = 12.sp)
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             when (sub) {
                 MoreSub.Quality -> {
@@ -159,6 +161,7 @@ fun SubPanel(ui: PlayerUi, sub: MoreSub, modifier: Modifier = Modifier, maxHeigh
                     ui.holder.definitions.forEach { d -> Option(d.uppercase(), ui.quality == d || (ui.quality != "auto" && ui.quality !in ui.holder.definitions && ui.holder.definition == d)) { ui.pickQuality(d) } }
                 }
                 MoreSub.Rate -> RATES.forEach { r -> Option(rateText(r), ui.holder.rate == r) { ui.pickRate(r) } }
+                MoreSub.Subtitle, MoreSub.Audio -> trackOptions(ui, sub).forEach { t -> Option(t.name, t.on) { t.pick() } }
                 MoreSub.Danmaku, MoreSub.Sleep, MoreSub.Cast -> Unit
             }
         }
@@ -246,6 +249,10 @@ fun rateLabel(ui: PlayerUi): String = if (ui.holder.rate == 1f) "倍速" else ra
 // MARK: 「更多」对话框里的格子（同 iOS navMoreItems 的顺序）
 
 fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: () -> Unit): List<NavMoreItem> = buildList {
+    if (ui.external != null) {
+        if (trackOptions(ui, MoreSub.Audio).size > 1) add(NavMoreItem("audio", "音轨", Icons.Filled.Audiotrack, closes = false) { ui.sub = MoreSub.Audio })
+        if (trackOptions(ui, MoreSub.Subtitle).size > 1) add(NavMoreItem("subtitle", "字幕", Icons.Filled.Subtitles, closes = false) { ui.sub = MoreSub.Subtitle })
+    }
     add(NavMoreItem("episodes", if (series) "选集" else "看全集", Icons.Filled.FormatListNumbered, action = onEpisodes))
     add(NavMoreItem("immersive", "沉浸式", Icons.Filled.Fullscreen, on = Immersive.on) { ui.toggleImmersive() })
     add(NavMoreItem("fill", if (ui.fill) "完整画面" else "铺满全屏", if (ui.fill) Icons.Filled.FitScreen else Icons.Filled.AspectRatio, on = ui.fill) { ui.fill(!ui.fill) })
@@ -264,12 +271,33 @@ fun moreItems(ui: PlayerUi, series: Boolean, onDetail: () -> Unit, onEpisodes: (
     add(NavMoreItem("rotate", if (ui.landscape) "竖屏" else "横屏", Icons.Filled.ScreenRotation) { ui.landscape(!ui.landscape) })
     add(NavMoreItem("side", if (NavPrefs.left) "菜单靠右" else "菜单靠左", Icons.Filled.SwapHoriz) { NavPrefs.left = !NavPrefs.left })
     @Suppress("UNUSED_EXPRESSION") onDetail
+    if (ui.external != null) removeAll { it.id in setOf("tv", "quality", "danmaku", "danmakuEntry") || (it.id == "episodes" && ui.external!!.items.size < 2) }
+}
+
+class TrackOption(val name: String, val on: Boolean, val pick: () -> Unit)
+
+/** 片子自带的字幕 / 音轨；字幕第一项是「关」 */
+fun trackOptions(ui: PlayerUi, sub: MoreSub): List<TrackOption> {
+    val text = sub == MoreSub.Subtitle
+    val type = if (text) androidx.media3.common.C.TRACK_TYPE_TEXT else androidx.media3.common.C.TRACK_TYPE_AUDIO
+    val out = ArrayList<TrackOption>()
+    ui.holder.tracks.groups.filter { it.type == type }.forEach { g ->
+        for (i in 0 until g.length) {
+            if (!g.isTrackSupported(i)) continue
+            val f = g.getTrackFormat(i)
+            val language = f.language?.takeIf { it != "und" }?.let { java.util.Locale.forLanguageTag(it).getDisplayLanguage(java.util.Locale.CHINA) }
+            out += TrackOption(f.label ?: language?.ifEmpty { null } ?: "${if (text) "字幕" else "音轨"} ${out.size + 1}", g.isTrackSelected(i)) { ui.holder.pickTrack(type, g, i) }
+        }
+    }
+    if (text && out.isNotEmpty()) out.add(0, TrackOption("关", out.none { it.on }) { ui.holder.pickTrack(type, null) })
+    return out
 }
 
 // MARK: 「更多」气泡里的二级页（气泡不关，换内容；气泡一直是深色，字色固定用 onMedia）
 
 val MoreSub.title: String get() = when (this) {
     MoreSub.Quality -> "清晰度"; MoreSub.Rate -> "倍速"; MoreSub.Danmaku -> "弹幕"; MoreSub.Cast -> "投到电视"; MoreSub.Sleep -> "定时关闭"
+    MoreSub.Subtitle -> "字幕"; MoreSub.Audio -> "音轨"
 }
 
 @Composable
@@ -286,6 +314,7 @@ fun MenuSub(ui: PlayerUi, sub: MoreSub) {
         MoreSub.Danmaku -> MenuDanmaku()
         MoreSub.Cast -> CastMenu(ui)
         MoreSub.Sleep -> MenuSleep()
+        MoreSub.Subtitle, MoreSub.Audio -> trackOptions(ui, sub).let { l -> MenuPills(l.map { it.name }, l.indexOfFirst { it.on }) { l[it].pick() } }
     }
 }
 

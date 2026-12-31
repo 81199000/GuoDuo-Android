@@ -50,6 +50,7 @@ import me.rrmm.guoduo.data.LiveStore
 import me.rrmm.guoduo.data.NasHttp
 import me.rrmm.guoduo.data.NasItem
 import me.rrmm.guoduo.data.sourceError
+import me.rrmm.guoduo.player.ExternalPlayback
 
 /** 我的 → 我的片源（同 iOS HGSourcesScreen）：自己添加的直播源 + 家里 NAS 的影库。果多不自带、不推荐任何源。 */
 @OptIn(ExperimentalFoundationApi::class)
@@ -370,7 +371,7 @@ fun nasProgress(id: String, positionMs: Long) = grids.values.forEach { g -> g.it
 @Composable
 private fun PosterCell(i: NasItem, modifier: Modifier) {
     val nav = LocalNav.current
-    Column(modifier.clickable { if (i.isSeries) nav.nasEpisodes(i) else nav.watch(SourceTarget.Movie(i)) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    Column(modifier.clickable { if (i.isSeries) nav.nasEpisodes(i) else nav.external(ExternalPlayback.nas(i).also { it.onNasProgress = ::nasProgress }) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(3f / 4f).clip(RoundedCornerShape(GD.radius)).background(GD.surfaceHigh), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Movie, null, tint = GD.text3)
             AsyncImage(Jellyfin.poster(i), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -399,7 +400,7 @@ fun NasEpisodesScreen(series: NasItem) {
         l.groupBy { it.season }.toSortedMap().forEach { (n, rows) ->
             Group(if (n == 0) "特别篇" else "第 $n 季") {
                 rows.forEach { e ->
-                    Row(Modifier.fillMaxWidth().clickable { nav.watch(SourceTarget.Movie(e)) }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().clickable { nav.external(ExternalPlayback.nas(e, rows, series.title).also { it.onNasProgress = ::nasProgress }) }.padding(horizontal = 16.dp, vertical = 13.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text((if (e.number > 0) "${e.number}. " else "") + e.title, color = if (e.played) GD.watchedText else GD.text, fontSize = 16.sp, modifier = Modifier.weight(1f))
                         if (e.positionMs > 0 && e.durationMs > 0) Text("看到 ${e.positionMs * 100 / e.durationMs}%", color = GD.text3, fontSize = 12.sp)
                     }

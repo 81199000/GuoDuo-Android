@@ -27,7 +27,8 @@ private val movieAudio = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setCo
 fun ExoPlayer.holdFocus(on: Boolean) = setAudioAttributes(movieAudio, on)
 
 /** 播放页和专辑架盒面用同一种配置的播放器，这样才能整台交接 */
-fun newPlayer(context: Context, focus: Boolean): ExoPlayer {
+/** cached = false：我的片源，一部电影几个 G，不写进短剧的缓存 */
+fun newPlayer(context: Context, focus: Boolean, cached: Boolean = true): ExoPlayer {
     val renderers = DefaultRenderersFactory(context)
         .setEnableDecoderFallback(true)
         // 同果多 TV：H.265 先用硬解，机器上没有硬解才让系统软解上
@@ -38,7 +39,7 @@ fun newPlayer(context: Context, focus: Boolean): ExoPlayer {
         }
     // 走磁盘缓存：下一集预加载进去的开头，切过去直接从本地读
     return ExoPlayer.Builder(context, renderers)
-        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(MediaCache.factory(context)))
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context).setDataSourceFactory(if (cached) MediaCache.factory(context) else MediaCache.direct(context)))
         .setLoadControl(DefaultLoadControl.Builder().setBufferDurationsMs(5000, 20000, 500, 1000).build())
         // 听书模式要的：别的 App 出声时让位、拔耳机 / 断蓝牙就暂停
         .setAudioAttributes(movieAudio, focus)

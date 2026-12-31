@@ -119,8 +119,8 @@ fun PlayerChrome(ui: PlayerUi, onEpisodes: () -> Unit) {
                 BarButton(Icons.Filled.Favorite, ui.likeLabel, if (ui.liked) GD.accent else GD.onMedia, if (ui.liked) "已点赞" else "点赞") { ui.toggleLike() }
                 BarButton(Icons.Filled.Sms, ui.commentLabel, GD.onMedia, "评论", scale = min(121f / 132, 108f / 120)) { ui.comments = true }
             }
-            BarButton(Icons.Filled.Star, if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) GD.warning else GD.onMedia, "收藏", scale = min(121f / 128, 108f / 123)) { ui.toggleFavorite() }
-            BarButton(Icons.Filled.Layers, item?.let { "第${it.number}集" } ?: "选集", GD.onMedia, "选集", onClick = onEpisodes)
+            if (ui.external == null) BarButton(Icons.Filled.Star, if (ui.favorite) "已收藏" else "收藏", if (ui.favorite) GD.warning else GD.onMedia, "收藏", scale = min(121f / 128, 108f / 123)) { ui.toggleFavorite() }
+            if (ui.external == null || ui.external!!.items.size > 1) BarButton(Icons.Filled.Layers, item?.let { "第${it.number}集" } ?: "选集", GD.onMedia, "选集", onClick = onEpisodes)
         }
     }
 }
@@ -142,7 +142,7 @@ private fun RowScope.BarButton(icon: ImageVector, text: String, tint: Color, nam
 
 /** 底排上面的剧名、集数、简介（跟着这一屏一起滑走）。 */
 @Composable
-fun PageInfo(item: PlayItem, series: Boolean, onDanmaku: (() -> Unit)? = null, onHeight: (Int) -> Unit = {}) {
+fun PageInfo(item: PlayItem, series: Boolean, external: me.rrmm.guoduo.player.ExternalPlayback? = null, onDanmaku: (() -> Unit)? = null, onHeight: (Int) -> Unit = {}) {
     Box(Modifier.fillMaxSize()) {
         Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(220.dp).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(
@@ -157,7 +157,8 @@ fun PageInfo(item: PlayItem, series: Boolean, onDanmaku: (() -> Unit)? = null, o
             if (onDanmaku != null) Box(Modifier.padding(bottom = 2.dp)) { DanmakuEntryButton(onDanmaku) }
             Text(item.title, color = GD.onMedia, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.SemiBold, shadow = labelShadow))
             Text(
-                if (series) "第 ${item.number} 集 · 共 ${item.total} 集" else "推荐 · 第 ${item.number} 集",
+                if (external != null) (if (external.items.size > 1) "${external.names[item.index]} · 共 ${item.total} 集" else "我的片源")
+                else if (series) "第 ${item.number} 集 · 共 ${item.total} 集" else "推荐 · 第 ${item.number} 集",
                 color = GD.onMedia2, style = TextStyle(fontSize = 15.sp, shadow = labelShadow),
             )
             if (item.intro.isNotEmpty()) Text(item.intro, color = GD.onMedia, maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 15.sp, lineHeight = 20.sp, shadow = labelShadow))
@@ -171,7 +172,7 @@ fun ConsoleTitle(item: PlayItem, holder: PlayerHolder) {
     Column(Modifier.statusBarsPadding().padding(start = 16.dp, top = 12.dp, end = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
         Text(item.title, color = GD.onMedia, maxLines = 1, overflow = TextOverflow.Ellipsis, style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.SemiBold, shadow = labelShadow))
         val minutes = if (holder.durationMs > 0) " | ${(holder.durationMs + 59_999) / 60_000}分钟" else ""
-        Text("第${item.number}集$minutes", color = GD.onMedia2, style = TextStyle(fontSize = 12.sp, shadow = labelShadow))
+        Text((holder.external?.let { if (it.items.size > 1) it.names[item.index] else "我的片源" } ?: "第${item.number}集") + minutes, color = GD.onMedia2, style = TextStyle(fontSize = 12.sp, shadow = labelShadow))
     }
 }
 
