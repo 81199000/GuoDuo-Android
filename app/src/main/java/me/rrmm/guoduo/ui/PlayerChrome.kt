@@ -112,7 +112,7 @@ fun PlayerChrome(ui: PlayerUi, onEpisodes: () -> Unit) {
             Modifier.align(Alignment.BottomStart).fillMaxWidth()
                 .padding(start = if (left) navReserve(true, insideSafe = true) else BottomBar.side, end = if (left) BottomBar.side else navReserve(false, insideSafe = true))
                 .padding(bottom = bottomBarInset())
-                .semantics { contentDescription = if (ui.favorite) "已收藏" else "未收藏" },
+                .semantics { if (ui.external == null) contentDescription = if (ui.favorite) "已收藏" else "未收藏" },
         ) {
             val item = ui.holder.current
             if (ui.social) {

@@ -1044,9 +1044,16 @@ private fun VideoPage(item: PlayItem, ui: PlayerUi, console: Boolean, infoHeight
         } else if (!isCurrent || (!holder.firstFrame && (slow || swiped[0])) || (swiped[0] && coverUp)) Cover(item.cover, Modifier.fillMaxSize(), requestWidthPx = 720, scale = ContentScale.Fit)
         // 桌面姿态选了「触控板」：弹幕改画在下半屏（ConsolePane），上半屏不再重复画
         if (isCurrent && holder.cues.isNotEmpty()) AndroidView(
-            factory = { androidx.media3.ui.SubtitleView(it).apply { setUserDefaultStyle(); setUserDefaultTextSize() } },
-            update = { it.setCues(holder.cues) },
-            modifier = Modifier.fillMaxSize().padding(bottom = if (console || Pip.active || (ui.clean && !holder.userPaused)) 12.dp else with(androidx.compose.ui.platform.LocalDensity.current) { infoHeight.toDp() }),
+            // 默认字号按整屏高度算，竖屏上会大到压住菜单胶囊：改成固定字号（跟随系统字体大小），画中画窗口小，仍按比例
+            factory = { androidx.media3.ui.SubtitleView(it).apply { setUserDefaultStyle() } },
+            update = {
+                if (Pip.active) it.setFractionalTextSize(androidx.media3.ui.SubtitleView.DEFAULT_TEXT_SIZE_FRACTION) else it.setFixedTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 18f)
+                it.setCues(holder.cues)
+            },
+            // 菜单胶囊可左可右，两边都让开，字幕仍居中
+            modifier = (console || Pip.active || (ui.clean && !holder.userPaused)).let { bare ->
+                Modifier.fillMaxSize().padding(horizontal = if (bare) 12.dp else 64.dp).padding(bottom = if (bare) 12.dp else with(androidx.compose.ui.platform.LocalDensity.current) { infoHeight.toDp() })
+            },
         )
         if (isCurrent && ui.external == null && DanmakuPrefs.on && !Pip.active && !(console && DanmakuPrefs.inConsole)) DanmakuLayer(ui.danmaku, holder, item, fullPane = console,
             menu = !console && !(ui.clean && !holder.userPaused) && (!ui.minimal || holder.userPaused),
