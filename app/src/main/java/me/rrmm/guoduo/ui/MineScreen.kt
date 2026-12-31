@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.compose.material.icons.outlined.AirplanemodeActive
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Storage
+import androidx.compose.material.icons.outlined.LiveTv
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.KeyboardArrowUp
@@ -188,6 +189,18 @@ fun MineScreen() {
                         val unread = me.rrmm.guoduo.data.Feedback.unreadCount
                         val news = me.rrmm.guoduo.data.Notices.unread
                         Quick(Icons.Outlined.Settings, "设置", if (unread > 0) "反馈有进度" else if (news > 0) "有新通知" else "播放 / 关于", dot = unread + news > 0) { nav.settings() }
+                    }
+                    // 同 iOS：我的片源（自己添加的直播源、NAS 影库）
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(GD.radius + 4.dp)).background(GD.surface).clickable { nav.sources() }.padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Icon(Icons.Outlined.LiveTv, null, tint = GD.text, modifier = Modifier.size(24.dp))
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("我的片源", color = GD.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text("自己添加的直播源、NAS 影库", color = GD.text3, fontSize = 11.sp)
+                        }
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = GD.text3, modifier = Modifier.size(20.dp))
                     }
                     Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(22.dp), modifier = Modifier.padding(top = 6.dp)) {
                         Shelf.entries.forEach { t ->

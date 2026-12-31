@@ -66,6 +66,8 @@ dependencies {
     implementation("androidx.window:window:1.3.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")   // 我的片源：直播台、NAS 转码
+    implementation("androidx.media3:media3-ui:1.5.1")
     implementation("androidx.media3:media3-session:1.5.1")   // 听书：锁屏 / 通知栏的播放控制 + 后台保活
     implementation("androidx.media3:media3-transformer:1.5.1")   // 电视壁纸：竖屏视频补成横屏、上传前转码
     implementation("androidx.media3:media3-effect:1.5.1")
