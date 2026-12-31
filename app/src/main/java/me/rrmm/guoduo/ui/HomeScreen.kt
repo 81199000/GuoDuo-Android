@@ -340,7 +340,7 @@ private val pillShape = RoundedCornerShape(12.dp)
 fun HomeScreen() {
     // 首页样式：专辑（影碟盒架，默认）/ 奈飞式 / 红果瀑布流，设置里切
     // 同 iOS：离线模式强制专辑架，只摆下好的剧
-    if (HomeStyle.showsShelf) { ShelfHome(); return }
+    if (HomeStyle.showsShelf) { androidx.compose.runtime.key(HomeStyle.wall) { ShelfHome(HomeStyle.wall) }; return }
     if (HomeStyle.style == HomeStyle.CLASSIC) { ClassicHome(); return }
     val nav = LocalNav.current
     val scope = rememberCoroutineScope()

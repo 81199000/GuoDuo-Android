@@ -2,6 +2,10 @@
 
 package me.rrmm.guoduo.ui
 
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.material.icons.filled.AirplanemodeActive
 import androidx.lifecycle.Lifecycle
@@ -188,6 +192,8 @@ object HomeStyle {
     const val NETFLIX = "netflix"
     const val CLASSIC = "classic"
     const val SHELF = "shelf"
+    /** 旋转片塔：数据和播放跟专辑架是同一套 */
+    const val WALL = "wall"
     var style by mutableStateOf(run {
         // 2.0：所有人首页统一切到专辑（只切一次，之后用户自己改的照旧）
         val p = App.prefs()
@@ -195,7 +201,8 @@ object HomeStyle {
         p.getString(KEY, SHELF) ?: SHELF
     })
         private set
-    val shelf: Boolean get() = style == SHELF
+    val shelf: Boolean get() = style == SHELF || style == WALL
+    val wall: Boolean get() = style == WALL && !me.rrmm.guoduo.data.Offline.mode
     /** 首页现在摆的是不是专辑架：离线模式强制专辑架，只摆下好的剧（同 iOS） */
     val showsShelf: Boolean get() = shelf || me.rrmm.guoduo.data.Offline.mode
     fun set(style: String) {
@@ -205,7 +212,7 @@ object HomeStyle {
 }
 
 /** 架子上的一盒 */
-private data class ShelfItem(
+internal data class ShelfItem(
     val ref: SeriesRef,
     val intro: String,
     /** 第二行：继续观看「看到第3集 / 共80集」，榜单用题材 / 集数 */
@@ -225,7 +232,7 @@ private data class ShelfItem(
     val second get() = if (external == null) subtitle else ""
 }
 
-private sealed interface ShelfKind {
+internal sealed interface ShelfKind {
     data object Continue : ShelfKind
     data object Favorites : ShelfKind
     /** 「我的 → 离线」开着：首页只摆下好的剧 */
@@ -234,7 +241,7 @@ private sealed interface ShelfKind {
     data class Rank(val zone: String, val board: String) : ShelfKind { val key get() = "$zone|$board" }
 }
 
-private class ShelfCategory(val id: String, val title: String, val icon: ImageVector, val kind: ShelfKind)
+internal class ShelfCategory(val id: String, val title: String, val icon: ImageVector, val kind: ShelfKind)
 
 private val offlineCategory = ShelfCategory("offline", "离线影片", Icons.Filled.AirplanemodeActive, ShelfKind.Offline)
 /** 底部胶囊里的一组分类：果多自己的、每个 NAS 影库、每个影视接口各一组 */
@@ -381,7 +388,7 @@ private class ShelfGeo(val w: Float, val h: Float, val cx: Float, val cy: Float,
 
 // MARK: - 停稳 2 秒的盒面片段
 
-private object ShelfPreview {
+internal object ShelfPreview {
     private var player: ExoPlayer? = null
     private var job: Job? = null
     private val scope = MainScope()
@@ -550,8 +557,12 @@ private object ShelfMemory {
 private val infos = mutableStateMapOf<String, ShelfInfo>()
 private val seasons = mutableStateMapOf<String, List<ShelfSeason>>()
 
+/** 片塔各列停在哪，进播放页再退回来还在原处 */
+private val tower by lazy { TowerState() }
+
+/** wall = 片塔样式 */
 @Composable
-fun ShelfHome() {
+fun ShelfHome(wall: Boolean = false) {
     val nav = LocalNav.current
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -567,7 +578,12 @@ fun ShelfHome() {
     var busy by remember { mutableStateOf(false) }
     var dragging by remember { mutableStateOf(false) }
     var loaded by remember { mutableStateOf(false) }
-    val position = remember { Animatable(0f) }
+    val position = remember { Animatable(if (wall) tower.at(categoryId) else 0f) }
+    /** 变一次 = 从分类列表里点选的，从那个分类的第一部看起 */
+    var wallTop by remember { mutableIntStateOf(if (wall) tower.top else 0) }
+    val wallMoving by remember(wall) { derivedStateOf { wall && tower.moving } }
+    val wallSpan by remember(wall) { derivedStateOf { if (wall) tower.span else 1 } }
+    var infoOf by remember { mutableStateOf<ShelfItem?>(null) }
 
     LaunchedEffect(Unit) { model.loadShelves(); loaded = true }
     ReloadShelvesWithLibrary()
@@ -603,7 +619,7 @@ fun ShelfHome() {
     val count = items?.size ?: 0
     val selected = if (count == 0) 0 else position.value.roundToInt().coerceIn(0, count - 1)
     val current = items?.getOrNull(selected)
-    val settledId = if (dragging || position.isRunning) null else current?.id
+    val settledId = if (dragging || wallMoving || position.isRunning) null else current?.id
 
     fun pick(id: String) {
         categoryId = id; prefs.edit().putString("shelf.category", id).apply()
@@ -613,7 +629,7 @@ fun ShelfHome() {
     }
     fun preloadHeads(all: Boolean) {
         val n = categories.size
-        val pickList = if (all) categories else listOf(categories[(categoryIndex + 1) % n], categories[(categoryIndex + n - 1) % n])
+        val pickList = if (all) categories else (1..min(wallSpan, max(1, n / 2))).flatMap { listOf(categories[(categoryIndex + it) % n], categories[((categoryIndex - it) % n + n) % n]) }.distinct()
         if (!all) pickList.forEach { c -> (c.kind as? ShelfKind.Source)?.let { k -> scope.launch { ShelfSources.load(k.shelf) } } }
         pickList.forEach { c -> (c.kind as? ShelfKind.Rank)?.let { k -> if (model.rows[k.key] == null) scope.launch { model.load(k.zone, k.board) } } }
     }
@@ -655,8 +671,8 @@ fun ShelfHome() {
     LaunchedEffect(category.id) {
         (category.kind as? ShelfKind.Rank)?.let { model.load(it.zone, it.board) }
         (category.kind as? ShelfKind.Source)?.let { ShelfSources.load(it.shelf) }
-        preloadHeads(false)
     }
+    LaunchedEffect(category.id, wallSpan) { preloadHeads(false) }
     // 翻到离架尾还剩 6 盒时接着拉下一页（榜单分类）
     LaunchedEffect(selected, count, category.id) {
         (category.kind as? ShelfKind.Source)?.let { if (count > 0 && selected >= count - 6) ShelfSources.more(it.shelf) }
@@ -689,6 +705,8 @@ fun ShelfHome() {
     var restored by remember { mutableStateOf(ShelfMemory.anchorId == null) }
     LaunchedEffect(items?.map { it.id }) {
         val list = items ?: return@LaunchedEffect
+        // 片塔自己记着各列的位置
+        if (wall) { restored = true; return@LaunchedEffect }
         if (category.kind == ShelfKind.Continue && list.isNotEmpty()) {
             if (ShelfMemory.first != null && ShelfMemory.first != list[0].id) ShelfMemory.anchorId = list[0].id
             ShelfMemory.first = list[0].id
@@ -818,7 +836,32 @@ fun ShelfHome() {
             }
         }
 
-        Box(Modifier.fillMaxSize().then(dragMod).then(tapMod)) {
+        if (wall) {
+            // 塔占满，底下一条胶囊；半折叠：塔在上半屏，简介和胶囊在下半屏
+            val headerY = max(statusTop.value, 14f) + 24
+            val floorY = crease?.first?.value ?: (H - dockBottom - dockH - 6.dp).value
+            val region = Rect(8 * dp, (headerY + 26) * dp, (W - reserve).value * dp, max(headerY + 66, floorY) * dp)
+            val n = categories.size
+            val near = (-wallSpan..wallSpan).map { categories[((categoryIndex + it) % n + n) % n] }.distinct()
+            val lists = near.mapNotNull { c -> itemsFor(c)?.let { c.id to it } }.toMap()
+            tower.onTurn = { id ->
+                categoryId = id; prefs.edit().putString("shelf.category", id).apply()
+                ShelfPreview.cancel()
+                scope.launch { position.snapTo(tower.at(id)) }
+            }
+            tower.onSettle = { id, r -> if (id == category.id) scope.launch { position.snapTo(r.toFloat()) } }
+            tower.onNeedMore = { scope.launch { when (val k = category.kind) {
+                is ShelfKind.Source -> ShelfSources.more(k.shelf)
+                is ShelfKind.Rank -> if (model.hasMore(k.zone, k.board)) model.loadMore(k.zone, k.board)
+                else -> Unit
+            } } }
+            tower.onPlay = ::play
+            SideEffect { tower.apply(categories, category.id, wallTop, lists, region, dp) }
+            Tower(tower, headerY * dp, region, current?.ref?.title ?: "", ShelfPreview.id) { setDock(true) }
+            if (crease != null && current != null) FoldPanel(current, W - 8.dp - reserve, crease.second + 14.dp, H - (dockBottom + dockH + 12.dp), ::play) { ShelfMemory.keep = true; nav.open(it) }
+        }
+        // 片塔只在没片可摆时用下面这块：转圈、出错重试、空架子
+        if (!wall || items?.isEmpty() == true || (items == null && (category.kind as? ShelfKind.Rank)?.let { model.failed[it.key] } != null)) Box(if (wall) Modifier.padding(top = 90.dp) else Modifier.fillMaxSize().then(dragMod).then(tapMod)) {
             when {
                 items == null -> Box(Modifier.fillMaxWidth().height(px(g.bottom)), contentAlignment = Alignment.Center) {
                     val err = (category.kind as? ShelfKind.Rank)?.let { model.failed[it.key] }
@@ -849,6 +892,16 @@ fun ShelfHome() {
             }
         }
 
+        // NAS 电影没有详情页：弹一张简介
+        infoOf?.let { x ->
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { infoOf = null }, containerColor = GD.surface,
+                title = { Text(x.ref.title, color = GD.text, fontSize = 18.sp) },
+                text = { Text(listOf(x.subtitle, x.intro.ifEmpty { "没有简介" }).filter { it.isNotEmpty() }.joinToString("\n"), color = GD.text2) },
+                confirmButton = { androidx.compose.material3.TextButton({ infoOf = null; play(x) }) { Text("播放", color = GD.accent) } },
+                dismissButton = { androidx.compose.material3.TextButton({ infoOf = null }) { Text("关闭", color = GD.text2) } },
+            )
+        }
         // 拉开分类时整块压暗，点空白收起
         AnimatedVisibility(dockOpen, enter = fadeIn(), exit = fadeOut()) {
             Box(Modifier.fillMaxSize().background(GD.ink.copy(alpha = 0.35f)).clickable(remember { MutableInteractionSource() }, null) { setDock(false) })
@@ -862,7 +915,12 @@ fun ShelfHome() {
             onAutoplay = { autoplay = !autoplay; prefs.edit().putBoolean("shelf.autoplay", autoplay).apply(); if (!autoplay) ShelfPreview.cancel() },
             onToggle = { setDock(!dockOpen) },
             onStep = { step -> val n = categories.size; pick(categories[(categoryIndex + step + n) % n].id) },
-            onPick = { pick(it); setDock(false) },
+            onPick = { pick(it); wallTop++; setDock(false) },
+            onInfo = if (!wall || current == null) null else ({ when (val x = current.external) {
+                null -> { ShelfPreview.cancel(); ShelfMemory.keep = true; nav.open(current.ref) }
+                is ShelfExternal.Vod -> { ShelfMemory.keep = true; nav.vodDetail(x.item) }
+                is ShelfExternal.Nas -> if (x.item.isSeries) { ShelfMemory.keep = true; nav.nasEpisodes(x.item) } else infoOf = current
+            } }),
             modifier = Modifier.align(Alignment.BottomStart).offset(x = dockX).padding(bottom = dockBottom),
         )
     }
@@ -1195,7 +1253,7 @@ private fun FoldPanel(it: ShelfItem, segW: Dp, y0: Dp, bottomLimit: Dp, play: (S
 @Composable
 private fun Dock(
     groups: List<ShelfGroup>, group: ShelfGroup, c: ShelfCategory, index: Int, head: ShelfItem?, w: Dp, screenH: Dp, dockH: Dp, open: Boolean, sound: Boolean, autoplay: Boolean,
-    onSound: () -> Unit, onAutoplay: () -> Unit, onToggle: () -> Unit, onStep: (Int) -> Unit, onPick: (String) -> Unit, modifier: Modifier,
+    onSound: () -> Unit, onAutoplay: () -> Unit, onToggle: () -> Unit, onStep: (Int) -> Unit, onPick: (String) -> Unit, onInfo: (() -> Unit)?, modifier: Modifier,
 ) {
     val narrow = w < 380.dp
     val cols = if (w > 420.dp) 3 else 2
@@ -1250,6 +1308,7 @@ private fun Dock(
         ) {
             DockButton(btn, if (sound) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff, sound, if (sound) "出声" else "静音", onSound)
             DockButton(btn, if (autoplay) Icons.Filled.SmartDisplay else Icons.Filled.PlayDisabled, autoplay, if (autoplay) "自动播放开" else "自动播放关", onAutoplay)
+            if (onInfo != null) DockButton(btn, Icons.Filled.Info, true, "详情", onInfo)
             Box(Modifier.width(0.7.dp).height(28.dp).background(white.copy(alpha = 0.14f)))
             val density = LocalDensity.current
             Row(
@@ -1287,7 +1346,7 @@ private fun Dock(
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Icon(if (open) Icons.Filled.KeyboardArrowDown else Icons.Filled.KeyboardArrowUp, contentDescription = null, tint = white.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
-                    Text("${index + 1}/${categories.size}", color = white.copy(alpha = 0.5f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    if (onInfo == null || !narrow) Text("${index + 1}/${categories.size}", color = white.copy(alpha = 0.5f), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }
